@@ -1,0 +1,32 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+# Unity tarafından oluşturulan klasörler
+**/[Ll]ibrary/
+**/[Tt]emp/
+**/[Oo]bj/
+**/[Bb]uild/
+**/[Bb]uilds/
+**/[Ll]ogs/
+**/[Uu]ser[Ss]ettings/
+**/[Mm]emoryCaptures/
+**/[Rr]ecordings/
+**/ExportedObj/
+**/.vs/
+
+# IDE ve Unity tarafından oluşturulan dosyalar
+*.csproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+*.log*.slnx
+*.slnx
