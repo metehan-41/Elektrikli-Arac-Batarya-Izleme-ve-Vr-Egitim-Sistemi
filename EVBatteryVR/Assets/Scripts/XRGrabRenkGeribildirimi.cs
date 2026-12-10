@@ -2,10 +2,10 @@ using UnityEngine;
 using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
-/// <summary>
+
 /// XR ile tutulabilen nesnenin tüm alt görsellerini hover/tutma durumunda vurgular.
 /// Hücrelerde telemetri rengi temel renk olarak korunur.
-/// </summary>
+
 [RequireComponent(typeof(XRGrabInteractable))]
 public class XRGrabRenkGeribildirimi : MonoBehaviour
 {
@@ -60,7 +60,7 @@ public class XRGrabRenkGeribildirimi : MonoBehaviour
         VurguyuUygula(Color.white, 0f);
     }
 
-    /// <summary>Hücre telemetrisinden gelen normal/uyarı/kritik rengini günceller.</summary>
+    /// Hücre telemetrisinden gelen normal/uyarı/kritik rengini günceller.
     public void TemelRengiAyarla(Color renk)
     {
         for (int i = 0; i < temelRenkler.Length; i++)
