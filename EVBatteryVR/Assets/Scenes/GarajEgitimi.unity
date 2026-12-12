@@ -14150,7 +14150,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8718867883038762129, guid: 97102187312531c43a182289feccacf1, type: 3}
       propertyPath: m_IsActive
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
@@ -21475,6 +21475,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::BataryaDurumPaneli
   durumMetni: {fileID: 668444064}
+  sicaklikUyari: 45
+  sicaklikKritik: 60
+  dusukGerilimUyari: 3.3
+  dusukGerilimKritik: 3
+  yuksekGerilimUyari: 4.1
+  yuksekGerilimKritik: 4.2
+  gerilimDengesizligiUyari: 0.2
+  gerilimDengesizligiKritik: 0.25
 --- !u!114 &2097429195
 MonoBehaviour:
   m_ObjectHideFlags: 0

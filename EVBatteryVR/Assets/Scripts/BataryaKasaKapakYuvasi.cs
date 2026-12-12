@@ -141,6 +141,7 @@ public class BataryaKasaKapakYuvasi : MonoBehaviour
 
         kapakRigidbody.useGravity = false;
         kapakRigidbody.isKinematic = true;
+       
     }
 
     private void KapakBirakildi(SelectExitEventArgs args)

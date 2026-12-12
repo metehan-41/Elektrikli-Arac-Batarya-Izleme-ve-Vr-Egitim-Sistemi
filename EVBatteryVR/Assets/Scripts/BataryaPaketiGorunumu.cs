@@ -23,14 +23,27 @@ public class BataryaPaketiGorunumu : MonoBehaviour
     private readonly Collider[] hucreColliderlari = new Collider[HucreSayisi];
     private readonly XRGrabRenkGeribildirimi[] hucreRenkGeribildirimleri =
         new XRGrabRenkGeribildirimi[HucreSayisi];
+    private readonly Rigidbody[] hucreRigidbodyleri =
+        new Rigidbody[HucreSayisi];
+    private readonly XRGrabInteractable[] hucreTutmaEtkilesimleri =
+        new XRGrabInteractable[HucreSayisi];
+    private readonly Vector3[] hucreYuvaKonumlari =
+        new Vector3[HucreSayisi];
+    private readonly Quaternion[] hucreYuvaRotasyonlari =
+        new Quaternion[HucreSayisi];
     private readonly Color normalRenk = new Color(0.2f, 0.7f, 0.25f);
     private readonly Color uyariRenk = new Color(1f, 0.65f, 0.1f);
     private readonly Color kritikRenk = new Color(0.85f, 0.12f, 0.1f);
+
+    private bool tamirModuAktif;
+
+    public bool TamirModuAktif => tamirModuAktif;
 
     private void Awake()
     {
         HucreleriOlustur();
         HucreCarpismalariniEngelle();
+        TamirModunuAyarla(false);
     }
 
     private void HucreleriOlustur()
@@ -60,6 +73,7 @@ public class BataryaPaketiGorunumu : MonoBehaviour
                 0f,
                 (sutun - 1.5f) * zAraligi
             );
+
             hucre.transform.localScale = hucreOlcegi;
 
             // Yuvadaki hücre sabit kalır; kapağın veya komşu parçaların
@@ -76,6 +90,13 @@ public class BataryaPaketiGorunumu : MonoBehaviour
 
             hucre.AddComponent<HucreYuvasi>();
 
+            hucreRigidbodyleri[i] = hucreRigidbody;
+            hucreTutmaEtkilesimleri[i] = tutmaEtkilesimi;
+            hucreYuvaKonumlari[i] = hucre.transform.localPosition;
+            hucreYuvaRotasyonlari[i] = hucre.transform.localRotation;
+
+            // Başlangıçta taşıma modundayız; hücreler tek başına tutulamaz.
+            tutmaEtkilesimi.enabled = false;
             hucreRenderlari[i] = hucre.GetComponent<Renderer>();
             if (hucreRenderlari[i] != null)
             {
@@ -104,6 +125,42 @@ public class BataryaPaketiGorunumu : MonoBehaviour
         }
     }
 
+  
+    /// Tamir modunda hücreleri tek tek tutmaya izin verir.
+    /// Taşıma modunda hücreleri yuvalarına döndürüp fiziklerini sabitler.
+   
+    public void TamirModunuAyarla(bool aktif)
+    {
+        for (int i = 0; i < HucreSayisi; i++)
+        {
+            XRGrabInteractable tutmaEtkilesimi = hucreTutmaEtkilesimleri[i];
+            Rigidbody hucreRigidbody = hucreRigidbodyleri[i];
+
+            if (!aktif)
+            {
+                if (hucreYerlestirmeNoktasi != null && tutmaEtkilesimi != null)
+                {
+                    Transform hucreTransform = tutmaEtkilesimi.transform;
+                    hucreTransform.SetParent(hucreYerlestirmeNoktasi, false);
+                    hucreTransform.localPosition = hucreYuvaKonumlari[i];
+                    hucreTransform.localRotation = hucreYuvaRotasyonlari[i];
+                }
+                if (hucreRigidbody != null)
+                {
+                    hucreRigidbody.linearVelocity = Vector3.zero;
+                    hucreRigidbody.angularVelocity = Vector3.zero;
+                    hucreRigidbody.useGravity = false;
+                    hucreRigidbody.isKinematic = true;
+                }
+            }
+
+            if (tutmaEtkilesimi != null)
+                tutmaEtkilesimi.enabled = aktif;
+        }
+
+        tamirModuAktif = aktif;
+    }
+
     public void TelemetriyiUygula(BataryaTelemetri veri)
     {
         if (veri == null || veri.cells == null)
@@ -125,6 +182,7 @@ public class BataryaPaketiGorunumu : MonoBehaviour
                 renderer.material.color = telemetriRengi;
         }
     }
+
     private Color RengiBelirle(HucreTelemetri hucre)
     {
         if (hucre.temperatureC >= kritikSicaklik ||
@@ -138,15 +196,14 @@ public class BataryaPaketiGorunumu : MonoBehaviour
         {
             return uyariRenk;
         }
-
         return normalRenk;
     }
 }
 
-/// <summary>
+
 /// Hücre bırakıldığında kendi başlangıç yuvasına yeterince yakınsa
 /// hücreyi yuvaya hizalar. Uzakta bırakılırsa fizik davranışı sürer.
-/// </summary>
+
 public class HucreYuvasi : MonoBehaviour
 {
     [SerializeField] private float yuvayaGeriDonmeMesafesi = 0.20f;
