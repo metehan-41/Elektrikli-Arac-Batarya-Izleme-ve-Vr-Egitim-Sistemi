@@ -28,10 +28,22 @@ public class BataryaKasaKapakYuvasi : MonoBehaviour
     private Vector3 kapaliDunyaKonumu;
     private Quaternion kapaliDunyaRotasyonu;
 
-    private GameObject hologramNesnesi;
-    private MeshRenderer hologramRenderer;
-    private Material hologramMateryali;
+    [SerializeField] private MeshRenderer hologramRenderer;
+    public MeshRenderer Hologram => hologramRenderer;
+    private GameObject hologramNesnesi => hologramRenderer ? hologramRenderer.gameObject : null;
     private bool kapakTutuluyor;
+    public bool Kapali { get; private set; }
+    public bool Bekliyor { get; private set; }
+    public bool Tutuluyor => kapakTutuluyor || tutmaEtkilesimi.isSelected;
+    public Transform ParkYeri { get; set; }
+    public System.Func<bool> KapatmaIzni { get; set; }
+    private bool Kapatilabilir => KapatmaIzni == null || KapatmaIzni();
+
+    public void ErisimiAyarla(bool acik)
+    {
+        if (!Tutuluyor && tutmaEtkilesimi.enabled != acik)
+            tutmaEtkilesimi.enabled = acik;
+    }
 
     private void Awake()
     {
@@ -58,9 +70,10 @@ public class BataryaKasaKapakYuvasi : MonoBehaviour
                 Quaternion.Inverse(hareketliBataryaPaketi.rotation) * transform.rotation;
 
             HedefPozunuGuncelle();
+            Kapali = true;
         }
 
-        HologramOlustur();
+        if (hologramNesnesi) hologramNesnesi.SetActive(false);
     }
 
     private void OnEnable()
@@ -81,12 +94,6 @@ public class BataryaKasaKapakYuvasi : MonoBehaviour
         tutmaEtkilesimi.selectExited.RemoveListener(KapakBirakildi);
     }
 
-    private void OnDestroy()
-    {
-        if (hologramMateryali != null)
-            Destroy(hologramMateryali);
-    }
-
     private void Update()
     {
         HedefPozunuGuncelle();
@@ -99,12 +106,10 @@ public class BataryaKasaKapakYuvasi : MonoBehaviour
 
         bool konumUygun = uzaklik <= otomatikOturtmaMesafesi;
         bool aciUygun = aciFarki <= izinVerilenAciFarki;
-        bool kapakYuvada =
-            uzaklik <= kapaliSayilmaMesafesi &&
-            aciUygun &&
-            !kapakTutuluyor;
+        bool kapakYuvada = Kapali && uzaklik <= kapaliSayilmaMesafesi &&
+            aciUygun && !kapakTutuluyor;
 
-        hologramNesnesi.SetActive(!kapakYuvada);
+        hologramNesnesi.SetActive(!kapakYuvada && !Bekliyor && Kapatilabilir);
 
         if (!hologramNesnesi.activeSelf)
             return;
@@ -134,6 +139,7 @@ public class BataryaKasaKapakYuvasi : MonoBehaviour
 
     private void KapakTutuldu(SelectEnterEventArgs args)
     {
+        Kapali = false;
         kapakTutuluyor = true;
 
         if (kapakRigidbody == null)
@@ -141,121 +147,50 @@ public class BataryaKasaKapakYuvasi : MonoBehaviour
 
         kapakRigidbody.useGravity = false;
         kapakRigidbody.isKinematic = true;
-       
+
     }
 
     private void KapakBirakildi(SelectExitEventArgs args)
     {
-        float uzaklik = Vector3.Distance(transform.position, kapaliDunyaKonumu);
-        bool yuvayaYakin = uzaklik <= otomatikOturtmaMesafesi;
-
         kapakTutuluyor = false;
+        if (!isActiveAndEnabled || kapakRigidbody == null) return;
+        HedefPozunuGuncelle();
+        bool oturt = Kapatilabilir &&
+            Vector3.Distance(transform.position, kapaliDunyaKonumu) <= otomatikOturtmaMesafesi &&
+            Quaternion.Angle(transform.rotation, kapaliDunyaRotasyonu) <= izinVerilenAciFarki;
+        StartCoroutine(BirakmayiBitir(oturt));
+    }
 
-        if (kapakRigidbody == null)
-            return;
+    private IEnumerator BirakmayiBitir(bool oturt)
+    {
+        Bekliyor = true;
+        yield return null;
+        Bekliyor = false;
+        if (Tutuluyor) yield break;
 
-        kapakRigidbody.linearVelocity = Vector3.zero;
-        kapakRigidbody.angularVelocity = Vector3.zero;
-
-        if (yuvayaYakin)
+        Kapali = oturt && Kapatilabilir;
+        if (!Kapali && ParkYeri == null)
         {
-            kapakRigidbody.useGravity = false;
-            kapakRigidbody.isKinematic = true;
-            StartCoroutine(YuvayaOturt());
-        }
-        else
-        {
+            transform.SetParent(null, true);
             kapakRigidbody.isKinematic = false;
             kapakRigidbody.useGravity = true;
-        }
-    }
-    private IEnumerator YuvayaOturt()
-    {
-        yield return new WaitForFixedUpdate();
-
-        transform.SetPositionAndRotation(kapaliDunyaKonumu, kapaliDunyaRotasyonu);
-
-        kapakRigidbody.position = kapaliDunyaKonumu;
-        kapakRigidbody.rotation = kapaliDunyaRotasyonu;
-        kapakRigidbody.linearVelocity = Vector3.zero;
-        kapakRigidbody.angularVelocity = Vector3.zero;
-    }
-    private void HologramOlustur()
-    {
-        MeshFilter kaynakMesh = GetComponent<MeshFilter>();
-
-        if (kaynakMesh == null || kaynakMesh.sharedMesh == null)
-        {
-            Debug.LogWarning(
-                "Kapakta Mesh Filter bulunamadı; yerleşim hologramı oluşturulamadı.",
-                this
-            );
-            return;
+            yield break;
         }
 
-        hologramNesnesi = new GameObject("Kapak_Yerlesim_Hologrami");
-        hologramNesnesi.transform.SetPositionAndRotation(
-            kapaliDunyaKonumu,
-            kapaliDunyaRotasyonu
-        );
-        hologramNesnesi.transform.localScale = transform.lossyScale;
-
-        MeshFilter hologramMesh = hologramNesnesi.AddComponent<MeshFilter>();
-        hologramMesh.sharedMesh = kaynakMesh.sharedMesh;
-
-        hologramRenderer = hologramNesnesi.AddComponent<MeshRenderer>();
-        hologramRenderer.shadowCastingMode =
-            UnityEngine.Rendering.ShadowCastingMode.Off;
-        hologramRenderer.receiveShadows = false;
-
-        Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
-
-        if (shader == null)
-            shader = Shader.Find("Unlit/Color");
-
-        if (shader == null)
-        {
-            Debug.LogWarning("Hologram için Unlit shader bulunamadı.", this);
-            Destroy(hologramNesnesi);
-            hologramNesnesi = null;
-            return;
-        }
-
-        hologramMateryali = new Material(shader);
-        hologramMateryali.name = "Kapak_Yerlesim_Hologrami_Materyali";
-        hologramMateryali.renderQueue =
-            (int)UnityEngine.Rendering.RenderQueue.Transparent;
-
-        hologramMateryali.SetFloat("_Surface", 1f);
-        hologramMateryali.SetFloat("_Blend", 0f);
-        hologramMateryali.SetFloat("_ZWrite", 0f);
-        hologramMateryali.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        hologramMateryali.SetOverrideTag("RenderType", "Transparent");
-        hologramMateryali.SetInt(
-            "_SrcBlend",
-            (int)UnityEngine.Rendering.BlendMode.SrcAlpha
-        );
-        hologramMateryali.SetInt(
-            "_DstBlend",
-            (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha
-        );
-
-        hologramRenderer.sharedMaterial = hologramMateryali;
-        RengiAyarla(uzakkenRenk);
-        hologramNesnesi.SetActive(false);
+        HedefPozunuGuncelle();
+        kapakRigidbody.useGravity = false;
+        kapakRigidbody.isKinematic = true;
+        transform.SetParent(Kapali ? hareketliBataryaPaketi : ParkYeri, true);
+        transform.SetPositionAndRotation(
+            Kapali ? kapaliDunyaKonumu : ParkYeri.position,
+            Kapali ? kapaliDunyaRotasyonu : ParkYeri.rotation);
+        kapakRigidbody.position = transform.position;
+        kapakRigidbody.rotation = transform.rotation;
     }
 
     private void RengiAyarla(Color renk)
     {
-        if (hologramMateryali == null)
-            return;
-
         renk.a = hologramSaydamligi;
-
-        if (hologramMateryali.HasProperty("_BaseColor"))
-            hologramMateryali.SetColor("_BaseColor", renk);
-
-        if (hologramMateryali.HasProperty("_Color"))
-            hologramMateryali.SetColor("_Color", renk);
+        ServisGorseli.Renk(hologramRenderer, renk);
     }
 }

@@ -5,13 +5,14 @@ using UnityEngine;
 public class BataryaDurumPaneli : MonoBehaviour
 {
     [SerializeField] private TMP_Text durumMetni;
+    public bool SonOlcumNormal { get; private set; }
 
     [Header("Teşhis eşikleri - simülasyon değerleri")]
     [SerializeField, Min(0f)] private float sicaklikUyari = 45f;
     [SerializeField, Min(0f)] private float sicaklikKritik = 60f;
 
-    [SerializeField, Min(0f)] private float dusukGerilimUyari = 3.3f;
-    [SerializeField, Min(0f)] private float dusukGerilimKritik = 3.0f;
+    [SerializeField, Min(0f)] private float dusukGerilimUyari = 3.5f;
+    [SerializeField, Min(0f)] private float dusukGerilimKritik = 3.4f;
 
     [SerializeField, Min(0f)] private float yuksekGerilimUyari = 4.1f;
     [SerializeField, Min(0f)] private float yuksekGerilimKritik = 4.2f;
@@ -21,6 +22,7 @@ public class BataryaDurumPaneli : MonoBehaviour
 
     public void TelemetriyiGoster(BataryaTelemetri veri)
     {
+        SonOlcumNormal = false;
         if (durumMetni == null || veri == null ||
             veri.cells == null || veri.cells.Length == 0)
         {
@@ -131,6 +133,7 @@ public class BataryaDurumPaneli : MonoBehaviour
             OneriEkle(oneriler, "Hücre gerilim dengesini izle.");
         }
 
+        SonOlcumNormal = gecerliHucreSayisi == 12 && !kritikVar && !uyariVar;
         string genelDurum = kritikVar
             ? "KRİTİK"
             : uyariVar

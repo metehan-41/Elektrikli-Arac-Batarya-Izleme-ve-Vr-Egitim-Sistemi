@@ -8,6 +8,17 @@ public class BataryaTelemetri
     public string packId;
     public string timestampUtc;
     public HucreTelemetri[] cells;
+    public string trainingId;
+    public int faultCellId;
+    public bool replacementConfirmed;
+}
+
+[Serializable]
+public class HucreDegisimBildirimi
+{
+    public string packId;
+    public string trainingId;
+    public int cellId;
 }
 
 [Serializable]

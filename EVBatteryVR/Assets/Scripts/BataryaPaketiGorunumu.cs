@@ -1,17 +1,19 @@
 using UnityEngine;
-using UnityEngine.XR.Interaction.Toolkit;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
 public class BataryaPaketiGorunumu : MonoBehaviour
 {
-    private const int HucreSayisi = 12;
+    public const int HucreSayisi = 12;
     private const int SutunSayisi = 4;
 
-    [Header("Hücre Yerleşimi")]
+    [Header("Hücre yerleşimi • ölçüler ilk kurulum içindir")]
     [SerializeField] private Transform hucreYerlestirmeNoktasi;
     [SerializeField] private Vector3 hucreOlcegi = new Vector3(0.30f, 0.14f, 0.30f);
     [SerializeField] private float xAraligi = 0.34f;
     [SerializeField] private float zAraligi = 0.36f;
+
+    [Tooltip("Dizinin sırası telemetrideki hücre kimliğidir. Hücreleri sahnede taşıyabilirsin.")]
+    [SerializeField] private HucreYuvasi[] sahneHucreleri = new HucreYuvasi[HucreSayisi];
 
     [Header("Telemetri Eşikleri")]
     [SerializeField] private float uyariSicakligi = 45f;
@@ -31,83 +33,95 @@ public class BataryaPaketiGorunumu : MonoBehaviour
         new Vector3[HucreSayisi];
     private readonly Quaternion[] hucreYuvaRotasyonlari =
         new Quaternion[HucreSayisi];
-    private readonly Color normalRenk = new Color(0.2f, 0.7f, 0.25f);
-    private readonly Color uyariRenk = new Color(1f, 0.65f, 0.1f);
-    private readonly Color kritikRenk = new Color(0.85f, 0.12f, 0.1f);
+    private readonly Vector3[] hucreYuvaOlcekleri = new Vector3[HucreSayisi];
+    [SerializeField] private Color normalRenk = new Color(0.2f, 0.7f, 0.25f);
+    [SerializeField] private Color uyariRenk = new Color(1f, 0.65f, 0.1f);
+    [SerializeField] private Color kritikRenk = new Color(0.85f, 0.12f, 0.1f);
 
+    public Transform HucreMerkezi => hucreYerlestirmeNoktasi;
+    public Vector3 HucreOlcegi => hucreOlcegi;
     private bool tamirModuAktif;
 
     public bool TamirModuAktif => tamirModuAktif;
 
-    private void Awake()
-    {
-        HucreleriOlustur();
-        HucreCarpismalariniEngelle();
-        TamirModunuAyarla(false);
-    }
+    public bool HucrelerHazir { get; private set; }
 
-    private void HucreleriOlustur()
+    public Vector3 IlkYuvaKonumu(int id) => new Vector3(
+        (id / SutunSayisi - 1f) * xAraligi, 0f, (id % SutunSayisi - 1.5f) * zAraligi);
+
+    public bool HucreleriDogrula(out string hata)
     {
-        if (hucreYerlestirmeNoktasi == null)
-        {
-            Debug.LogError(
-                "Hücre yerleştirme noktası atanmamış. BataryaGorunumu Inspector'ından Hucre_YerlestirmeNoktasi nesnesini bağlayın.",
-                this
-            );
-            return;
-        }
+        hata = "12 hücre ve Hucre_YerlestirmeNoktasi bağlantıları gerekli.";
+        if (!hucreYerlestirmeNoktasi || sahneHucreleri == null ||
+            sahneHucreleri.Length != HucreSayisi) return false;
 
         for (int i = 0; i < HucreSayisi; i++)
         {
-            GameObject hucre = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            hucre.name = $"Hucre_{i}";
-            hucre.transform.SetParent(hucreYerlestirmeNoktasi, false);
-
-            int sutun = i % SutunSayisi;
-            int satir = i / SutunSayisi;
-
-            // Üç hücre X, dört hücre Z yönünde dizilir.
-            // Bu düzen 1.2 x 1.57 birimlik kasa tabanına sığacak şekilde seçildi.
-            hucre.transform.localPosition = new Vector3(
-                (satir - 1f) * xAraligi,
-                0f,
-                (sutun - 1.5f) * zAraligi
-            );
-
-            hucre.transform.localScale = hucreOlcegi;
-
-            // Yuvadaki hücre sabit kalır; kapağın veya komşu parçaların
-            // çarpması hücreyi yerinden çıkaramaz. Yuvadan uzağa bırakılırsa
-            // HucreYuvasi fizik ve yerçekimini yeniden etkinleştirir.
-            Rigidbody hucreRigidbody = hucre.AddComponent<Rigidbody>();
-            hucreRigidbody.isKinematic = true;
-            hucreRigidbody.useGravity = false;
-            hucreRigidbody.constraints = RigidbodyConstraints.FreezeRotation;
-
-            XRGrabInteractable tutmaEtkilesimi =
-                hucre.AddComponent<XRGrabInteractable>();
-            tutmaEtkilesimi.throwOnDetach = false;
-
-            hucre.AddComponent<HucreYuvasi>();
-
-            hucreRigidbodyleri[i] = hucreRigidbody;
-            hucreTutmaEtkilesimleri[i] = tutmaEtkilesimi;
-            hucreYuvaKonumlari[i] = hucre.transform.localPosition;
-            hucreYuvaRotasyonlari[i] = hucre.transform.localRotation;
-
-            // Başlangıçta taşıma modundayız; hücreler tek başına tutulamaz.
-            tutmaEtkilesimi.enabled = false;
-            hucreRenderlari[i] = hucre.GetComponent<Renderer>();
-            if (hucreRenderlari[i] != null)
+            var h = sahneHucreleri[i];
+            hata = $"Hücre {i} bağlantısını, ebeveynini ve XR bileşenlerini kontrol et.";
+            if (!h || !h.enabled || !h.gameObject.activeInHierarchy ||
+                h.transform.parent != hucreYerlestirmeNoktasi ||
+                !h.GetComponent<Rigidbody>() || !h.GetComponent<XRGrabInteractable>() ||
+                !h.GetComponent<Renderer>() || !h.GetComponent<Collider>() ||
+                !h.GetComponent<XRGrabRenkGeribildirimi>()) return false;
+            for (int j = 0; j < i; j++)
             {
-                hucreRenderlari[i].material.color = normalRenk;
-                hucreRenkGeribildirimleri[i] =
-                    hucre.AddComponent<XRGrabRenkGeribildirimi>();
-                hucreRenkGeribildirimleri[i].TemelRengiAyarla(normalRenk);
+                if (sahneHucreleri[j] != h) continue;
+                hata = $"Hücre {i} ve {j} aynı nesneye bağlı.";
+                return false;
             }
-
-            hucreColliderlari[i] = hucre.GetComponent<Collider>();
         }
+        hata = null;
+        return true;
+    }
+
+    private void Awake()
+    {
+        if (!HucreleriDogrula(out var hata))
+        {
+            Debug.LogError(hata + " Tools > EVBatteryVR > Servis Sahnesini Kalıcı Kur", this);
+            return;
+        }
+        for (int i = 0; i < HucreSayisi; i++)
+        {
+            // Hücrenin adı veya Hierarchy sırası kimliğini değiştirmez.
+            var h = sahneHucreleri[i];
+            hucreYuvaKonumlari[i] = h.transform.localPosition;
+            hucreYuvaRotasyonlari[i] = h.transform.localRotation;
+            hucreYuvaOlcekleri[i] = h.transform.localScale;
+            Kaydet(i, h);
+        }
+        HucreCarpismalariniEngelle();
+        TamirModunuAyarla(false);
+        HucrelerHazir = true;
+    }
+
+    private void Kaydet(int id, HucreYuvasi hucre)
+    {
+        hucreRigidbodyleri[id] = hucre.GetComponent<Rigidbody>();
+        hucreTutmaEtkilesimleri[id] = hucre.GetComponent<XRGrabInteractable>();
+        hucreRenderlari[id] = hucre.GetComponent<Renderer>();
+        hucreRenkGeribildirimleri[id] = hucre.GetComponent<XRGrabRenkGeribildirimi>();
+        hucreColliderlari[id] = hucre.GetComponent<Collider>();
+    }
+
+    public HucreYuvasi Yuvadaki(int id) =>
+        hucreTutmaEtkilesimleri[id].GetComponent<HucreYuvasi>();
+
+    public Quaternion YuvaRotasyonu(int id) => hucreYerlestirmeNoktasi.rotation * hucreYuvaRotasyonlari[id];
+
+    public Vector3 YuvaKonumu(int id) =>
+        hucreYerlestirmeNoktasi.TransformPoint(hucreYuvaKonumlari[id]);
+
+    // Eski hücre sehpadadır. Sonraki telemetri aynı kimlikle yeni parçayı boyar.
+    public void YedegiYuvayaTak(int id, HucreYuvasi yedek)
+    {
+        yedek.YuvayiDegistir(hucreYerlestirmeNoktasi, hucreYuvaKonumlari[id], hucreYuvaRotasyonlari[id]);
+        yedek.transform.localScale = hucreYuvaOlcekleri[id];
+        yedek.name = $"Hucre_{id}";
+        if (yedek.kimlikEtiketi) yedek.kimlikEtiketi.text = id.ToString("00");
+        Kaydet(id, yedek);
+        HucreCarpismalariniEngelle();
     }
 
     private void HucreCarpismalariniEngelle()
@@ -125,10 +139,10 @@ public class BataryaPaketiGorunumu : MonoBehaviour
         }
     }
 
-  
+
     /// Tamir modunda hücreleri tek tek tutmaya izin verir.
     /// Taşıma modunda hücreleri yuvalarına döndürüp fiziklerini sabitler.
-   
+
     public void TamirModunuAyarla(bool aktif)
     {
         for (int i = 0; i < HucreSayisi; i++)
@@ -147,8 +161,11 @@ public class BataryaPaketiGorunumu : MonoBehaviour
                 }
                 if (hucreRigidbody != null)
                 {
-                    hucreRigidbody.linearVelocity = Vector3.zero;
-                    hucreRigidbody.angularVelocity = Vector3.zero;
+                    if (!hucreRigidbody.isKinematic)
+                    {
+                        hucreRigidbody.linearVelocity = Vector3.zero;
+                        hucreRigidbody.angularVelocity = Vector3.zero;
+                    }
                     hucreRigidbody.useGravity = false;
                     hucreRigidbody.isKinematic = true;
                 }
@@ -183,10 +200,12 @@ public class BataryaPaketiGorunumu : MonoBehaviour
         }
     }
 
+    public bool KritikMi(HucreTelemetri hucre) =>
+        hucre.temperatureC >= kritikSicaklik || hucre.voltageV <= kritikGerilim;
+
     private Color RengiBelirle(HucreTelemetri hucre)
     {
-        if (hucre.temperatureC >= kritikSicaklik ||
-            hucre.voltageV < kritikGerilim)
+        if (KritikMi(hucre))
         {
             return kritikRenk;
         }
@@ -197,94 +216,5 @@ public class BataryaPaketiGorunumu : MonoBehaviour
             return uyariRenk;
         }
         return normalRenk;
-    }
-}
-
-
-/// Hücre bırakıldığında kendi başlangıç yuvasına yeterince yakınsa
-/// hücreyi yuvaya hizalar. Uzakta bırakılırsa fizik davranışı sürer.
-
-public class HucreYuvasi : MonoBehaviour
-{
-    [SerializeField] private float yuvayaGeriDonmeMesafesi = 0.20f;
-
-    private XRGrabInteractable tutmaEtkilesimi;
-    private Rigidbody hucreRigidbody;
-    private Transform baslangicEbeveyni;
-    private Vector3 baslangicYerelKonumu;
-    private Quaternion baslangicYerelRotasyonu;
-
-    private void Awake()
-    {
-        tutmaEtkilesimi = GetComponent<XRGrabInteractable>();
-        hucreRigidbody = GetComponent<Rigidbody>();
-        baslangicEbeveyni = transform.parent;
-        baslangicYerelKonumu = transform.localPosition;
-        baslangicYerelRotasyonu = transform.localRotation;
-    }
-
-    private void OnEnable()
-    {
-        if (tutmaEtkilesimi != null)
-        {
-            tutmaEtkilesimi.selectEntered.AddListener(TutuluncaSabitTut);
-            tutmaEtkilesimi.selectExited.AddListener(BirakilincaYuvayaYakinsaHizala);
-        }
-    }
-
-    private void OnDisable()
-    {
-        if (tutmaEtkilesimi != null)
-        {
-            tutmaEtkilesimi.selectEntered.RemoveListener(TutuluncaSabitTut);
-            tutmaEtkilesimi.selectExited.RemoveListener(BirakilincaYuvayaYakinsaHizala);
-        }
-    }
-
-    private void TutuluncaSabitTut(SelectEnterEventArgs args)
-    {
-        if (hucreRigidbody == null)
-            return;
-
-        hucreRigidbody.useGravity = false;
-        hucreRigidbody.isKinematic = true;
-    }
-
-    private void BirakilincaYuvayaYakinsaHizala(SelectExitEventArgs args)
-    {
-        if (baslangicEbeveyni == null)
-            return;
-
-        Vector3 yuvaDunyaKonumu = baslangicEbeveyni.TransformPoint(baslangicYerelKonumu);
-        bool yuvayaGeriDondu =
-            Vector3.Distance(transform.position, yuvaDunyaKonumu) <= yuvayaGeriDonmeMesafesi;
-
-        if (yuvayaGeriDondu)
-        {
-            transform.SetParent(baslangicEbeveyni, true);
-            transform.localPosition = baslangicYerelKonumu;
-            transform.localRotation = baslangicYerelRotasyonu;
-        }
-
-        if (hucreRigidbody != null)
-        {
-            if (yuvayaGeriDondu)
-            {
-                hucreRigidbody.isKinematic = false;
-                hucreRigidbody.linearVelocity = Vector3.zero;
-                hucreRigidbody.angularVelocity = Vector3.zero;
-                hucreRigidbody.position = transform.position;
-                hucreRigidbody.rotation = transform.rotation;
-                hucreRigidbody.useGravity = false;
-                hucreRigidbody.isKinematic = true;
-            }
-            else
-            {
-                hucreRigidbody.isKinematic = false;
-                hucreRigidbody.useGravity = true;
-                hucreRigidbody.linearVelocity = Vector3.zero;
-                hucreRigidbody.angularVelocity = Vector3.zero;
-            }
-        }
     }
 }

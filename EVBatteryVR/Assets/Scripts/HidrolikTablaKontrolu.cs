@@ -27,6 +27,13 @@ public class HidrolikTablaKontrolu : MonoBehaviour
 
     private float ilerleme;
     private float hedef;
+    public Transform Platform => tablaPlatformu;
+    public float YukariMesafesi => yukariMesafesi;
+    public bool Harekette => !Mathf.Approximately(ilerleme, hedef);
+    public bool Asagida => !Harekette && ilerleme < 0.0001f;
+    public bool Yukarida => !Harekette && ilerleme > 0.9999f;
+    public System.Func<bool> KaldirmaIzni { get; set; }
+    public System.Func<bool> IndirmeIzni { get; set; }
 
     private void Awake()
     {
@@ -53,7 +60,10 @@ public class HidrolikTablaKontrolu : MonoBehaviour
 
     private void Update()
     {
-        float sure = yukariMesafesi / Mathf.Max(hareketHizi, 0.01f);
+        if ((hedef > ilerleme && KaldirmaIzni != null && !KaldirmaIzni()) ||
+            (hedef < ilerleme && IndirmeIzni != null && !IndirmeIzni()))
+            HareketiDurdur();
+        float sure = Mathf.Max(0.001f, yukariMesafesi) / Mathf.Max(hareketHizi, 0.01f);
         ilerleme = Mathf.MoveTowards(ilerleme, hedef, Time.deltaTime / sure);
 
         Vector3 yukariHareket = Vector3.up * yukariMesafesi * ilerleme;
@@ -80,7 +90,14 @@ public class HidrolikTablaKontrolu : MonoBehaviour
             pistonBaslangicKonumu + Vector3.up * pistonUzatma * 0.5f;
     }
 
-    public void YukariBaslat() => hedef = 1f;
-    public void AsagiBaslat() => hedef = 0f;
+    public void YukariBaslat()
+    {
+        if (KaldirmaIzni == null || KaldirmaIzni()) hedef = 1f;
+    }
+
+    public void AsagiBaslat()
+    {
+        if (IndirmeIzni == null || IndirmeIzni()) hedef = 0f;
+    }
     public void HareketiDurdur() => hedef = ilerleme;
 }

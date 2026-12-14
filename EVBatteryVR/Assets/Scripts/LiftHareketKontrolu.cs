@@ -15,6 +15,13 @@ public class LiftHareketKontrolu : MonoBehaviour
     [SerializeField, Min(0.05f)] private float hareketHizi = 0.35f;
 
     private int uiHareketYonu;
+    // Sadece eğitim sırasında, tablanın ulaşabildiği ortak yükseklikte dur.
+    public float AltSinir => altKonumY;
+    public float UstSinir => ustKonumY;
+    public float? ServisYuksekligi { get; set; }
+    public bool IndirmeKilitli { get; set; }
+    public bool Yukarida => Mathf.Abs(transform.localPosition.y -
+        (ServisYuksekligi ?? ustKonumY)) < 0.0005f;
 
     private void Update()
     {
@@ -29,17 +36,23 @@ public class LiftHareketKontrolu : MonoBehaviour
                 yon = -1;
         }
 
+        if (yon < 0 && IndirmeKilitli)
+        {
+            uiHareketYonu = 0;
+            return;
+        }
         if (yon == 0)
             return;
+        float ust = ServisYuksekligi ?? ustKonumY;
         Vector3 yerelKonum = transform.localPosition;
         yerelKonum.y = Mathf.Clamp(
             yerelKonum.y + yon * hareketHizi * Time.deltaTime,
             altKonumY,
-            ustKonumY
+            ust
         );
         transform.localPosition = yerelKonum;
 
-        if ((yon > 0 && yerelKonum.y >= ustKonumY) ||
+        if ((yon > 0 && yerelKonum.y >= ust) ||
             (yon < 0 && yerelKonum.y <= altKonumY))
         {
             uiHareketYonu = 0;
