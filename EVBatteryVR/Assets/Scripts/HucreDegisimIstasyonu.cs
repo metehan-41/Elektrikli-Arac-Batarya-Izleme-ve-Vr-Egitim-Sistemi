@@ -23,6 +23,7 @@ internal sealed class HucreDegisimIstasyonu
 
     private bool AyniOturum => oturum != null && mqtt.SonVeri != null &&
         mqtt.SonVeri.trainingId == oturum && mqtt.SonVeri.faultCellId == hedef;
+    public bool ArizaliHucreAyrildi => adim != Adim.Sok;
     public bool Onayli => adim == Adim.Tamam && AyniOturum &&
         mqtt.SonVeri.replacementConfirmed && mqtt.OlcumNormal;
     public bool OnayBekleniyor => adim == Adim.OlcumBekle || (adim == Adim.Tamam && !Onayli);

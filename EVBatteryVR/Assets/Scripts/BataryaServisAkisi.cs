@@ -289,10 +289,39 @@ public sealed class BataryaServisAkisi : MonoBehaviour
         merkez.y = tablaYuvasi.position.y + .02f;
         panel.Hizalama(merkez, tutuluyor && adim != Adim.GeriTakildi && Mesafe < 1.65f,
             Mesafe <= merkezlemeMesafesi);
+        // Tekrarlar sayacı artırmaz. Tamamlanan görevler oturum boyunca korunur.
+        TamamlananGorevSayisi = Mathf.Max(TamamlananGorevSayisi, DogrulananGorevSayisi());
         panel.Goster(Tablada, adim == Adim.GeriTakildi, Yonerge(),
             Aktarilabilir, Tablada && CalismaAlaninda && !tutuluyor);
     }
 
+    // Eğitimde yalnızca gerçekleşmiş işlemleri say. Tutma ve bekleme tek başına yeterli değil.
+    public int TamamlananGorevSayisi { get; private set; }
+
+    private int DogrulananGorevSayisi()
+    {
+        if (adim == Adim.GeriTakildi)
+        {
+            bool parkta = hidrolik.Asagida && !tablaTutma.isSelected && CalismaAlaninda;
+            bool aracIndi = lift.transform.localPosition.y <= lift.AltSinir + .001f;
+            return parkta && aracIndi ? 10 : 9;
+        }
+
+        if (adim == Adim.Aracta)
+        {
+            if (!lift.Yukarida) return 0;
+            return Hizada && !tablaTutma.isSelected && hidrolik.Yukarida ? 2 : 1;
+        }
+
+        // Onayli, bu oturumun değişim bildirimini ve güncel normal ölçümü birlikte denetler.
+        if (istasyon.Onayli) return Kapali ? 8 : 7;
+        if (istasyon.ArizaliHucreAyrildi) return 6;
+        if (!CalismaAlaninda || tablaTutma.isSelected || hidrolik.Harekette) return 3;
+
+        bool kapakStantta = !kapak.Kapali && !kapak.Tutuluyor && !kapak.Bekliyor &&
+            kapak.transform.parent == panel.kapakStandi;
+        return kapakStantta ? 5 : 4;
+    }
     private string Yonerge()
     {
         if (adim == Adim.GeriTakildi)
