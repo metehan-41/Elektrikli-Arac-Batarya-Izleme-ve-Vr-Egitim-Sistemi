@@ -1,0 +1,21 @@
+ID	Family	Design	Projector (cm, rounded)	Roughness	Source resolution	Normal map (1 = yes)	Projector width (m)	Long edge (m)	Placement
+D08_F01_001	Hazard Warnings	Suspended Load	60	0.46	2048	1	0.6	0.54	Mount on the gantry or crane bay entry
+D08_F01_031	Hazard Warnings	High Voltage	53	0.46	4096	1	0.533333	0.48	Center on a fictional switchgear door
+D08_F02_001	Protective Equipment	Hard hat and visor	60	0.46	2048	1	0.6	0.54	Use on the fabrication workshop entrance
+D08_F02_002	Protective Equipment	Ear defenders	67	0.46	2048	1	0.666667	0.6	Use on the compressor bay door
+D08_F03_001	Prohibition Signs	No Pedestrians	60	0.46	2048	1	0.6	0.54	Use at the entrance to a vehicle zone
+D08_F03_002	Prohibition Signs	No Photography	47	0.46	2048	1	0.466667	0.42	Post outside the prototype workshop
+D08_F04_001	Emergency Routes	Emergency Exit Right	100	0.46	2048	1	1.0	0.9	Mount over a service door with the exit to the right
+D08_F04_002	Emergency Routes	Assembly Point	80	0.46	2048	1	0.8	0.72	Place outside a loading yard at the assembly area
+D08_F05_001	First Aid and Hygiene	Eye wash	80	0.46	2048	1	0.8	0.72	Use on the wall above an eye wash basin
+D08_F05_002	First Aid and Hygiene	Emergency shower	67	0.46	2048	1	0.666667	0.6	Use on the safety shower enclosure
+D08_F06_001	Fire Signs	Fire Extinguisher	50	0.46	2048	1	0.5	0.45	Place above a wall-mounted extinguisher
+D08_F06_002	Fire Signs	Fire Hose Cabinet	60	0.46	2048	1	0.6	0.54	Place on the front of a recessed hose cabinet
+D08_F07_001	Utility Rooms and Pipes	Pump Room	80	0.46	2048	1	0.8	0.72	Mount this plaque on a metal access door in a pumping station
+D08_F07_031	Utility Rooms and Pipes	Chilled Water Supply Pipe Marker	60	0.46	4096	1	0.6	0.54	Apply lengthwise to the insulated chiller outlet with the tip facing downstream
+D08_F08_001	Shipping Labels	Fragile Glass	30	0.62	2048	1	0.3	0.27	Position the label on the visible face of a crate of glassware
+D08_F08_002	Shipping Labels	Keep Dry	27	0.62	2048	1	0.266667	0.24	Position the label on the upper panel of a cardboard carton
+D08_F09_001	Machine Plates	Asset ID MX-417	40	0.32	2048	1	0.4	0.36	Place flat on a machine casing or an equipment cart
+D08_F09_031	Machine Plates	Service Record	51	0.32	4096	1	0.511111	0.46	Edit the empty rows in the SVG to add fictional service history
+D08_F10_001	Warehouse Markings	Pedestrian Walkway	333	0.62	2048	1	3.333333	3.0	Place along a protected pedestrian route
+D08_F10_031	Warehouse Markings	Electrical Panel Clearance	233	0.62	4096	1	2.333333	2.1	Place in front of an electrical panel facing the aisle
