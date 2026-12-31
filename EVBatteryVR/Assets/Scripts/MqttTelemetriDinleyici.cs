@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using MQTTnet;
 using MQTTnet.Client;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 public class MqttTelemetriDinleyici : MonoBehaviour
 {
@@ -16,6 +17,19 @@ public class MqttTelemetriDinleyici : MonoBehaviour
 
     private BataryaPaketiGorunumu bataryaGorunumu;
     private IMqttClient mqttIstemcisi;
+    private string oturumKimligi;
+    private bool abone, baglaniyor, kapaniyor, istekSuruyor, sahneYukleniyor;
+    private float sonrakiBaglanti, sonrakiIstek;
+    private int oturumHucresi = -1;
+    private readonly CancellationTokenSource iptal = new CancellationTokenSource();
+
+    [Serializable]
+    private class EgitimIstegi
+    {
+        public string packId = "pack-01";
+        public string trainingId;
+    }
+
     private bool bildirimSuruyor;
     private float sonMesajZamani;
     public BataryaTelemetri SonVeri { get; private set; }
@@ -24,7 +38,7 @@ public class MqttTelemetriDinleyici : MonoBehaviour
     private readonly ConcurrentQueue<string> gelenMesajlar =
         new ConcurrentQueue<string>();
 
-    private async void Start()
+    private void Start()
     {
         bataryaGorunumu = GetComponent<BataryaPaketiGorunumu>();
 
@@ -40,13 +54,39 @@ public class MqttTelemetriDinleyici : MonoBehaviour
             return;
         }
 
-        await BaglanVeAboneOl();
+        // Her yeni Play veya sahne yüklemesi için tek kimlik. Bağlantı tekrarı bunu değiştirmez.
+        oturumKimligi = Guid.NewGuid().ToString("N");
+        BaglanVeAboneOl();
     }
 
-    private async Task BaglanVeAboneOl()
+    // Bir yeniden başlatma düğmesi de bu metodu çağırabilir.
+    // Sahneyle birlikte görevler, sökülen parçalar ve tamir onayı sıfırlanır.
+    [ContextMenu("Eğitimi yeniden başlat")]
+    public void EgitimiYenidenBaslat()
     {
+        if (!Application.isPlaying || sahneYukleniyor) return;
+        var sahne = gameObject.scene;
+        if (string.IsNullOrEmpty(sahne.path)) return;
+#if UNITY_EDITOR
+        sahneYukleniyor = UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(
+            sahne.path, new LoadSceneParameters(LoadSceneMode.Single)) != null;
+#else
+        if (sahne.buildIndex < 0)
+        {
+            Debug.LogWarning("Garaj sahnesini derleme listesine ekle.");
+            return;
+        }
+        sahneYukleniyor = SceneManager.LoadSceneAsync(sahne.buildIndex, LoadSceneMode.Single) != null;
+#endif
+    }
+
+    private async void BaglanVeAboneOl()
+    {
+        baglaniyor = true;
+        abone = false;
         try
         {
+            mqttIstemcisi?.Dispose();
             MqttFactory fabrika = new MqttFactory();
             mqttIstemcisi = fabrika.CreateMqttClient();
 
@@ -79,8 +119,9 @@ public class MqttTelemetriDinleyici : MonoBehaviour
 
             await mqttIstemcisi.ConnectAsync(
                 ayarlar,
-                CancellationToken.None
+                iptal.Token
             );
+            if (kapaniyor) return;
 
             MqttClientSubscribeOptions abonelik =
                 new MqttClientSubscribeOptionsBuilder()
@@ -89,19 +130,57 @@ public class MqttTelemetriDinleyici : MonoBehaviour
 
             await mqttIstemcisi.SubscribeAsync(
                 abonelik,
-                CancellationToken.None
+                iptal.Token
             );
-
+            if (kapaniyor) return;
+            abone = true;
+            sonrakiIstek = 0f;
             Debug.Log("MQTT bağlantısı kuruldu. Konu: " + konu);
         }
         catch (Exception hata)
         {
-            Debug.LogError("MQTT bağlantı hatası: " + hata.Message);
+            if (!kapaniyor)
+            {
+                sonrakiBaglanti = Time.unscaledTime + 3f;
+                Debug.LogWarning("MQTT bağlantısı yeniden denenecek. " + hata.Message);
+            }
+        }
+        finally
+        {
+            baglaniyor = false;
+        }
+    }
+
+    private async void OturumuIste()
+    {
+        istekSuruyor = true;
+        sonrakiIstek = Time.unscaledTime + 2f;
+        try
+        {
+            var istek = new EgitimIstegi { trainingId = oturumKimligi };
+            var mesaj = new MqttApplicationMessageBuilder()
+                .WithTopic("ev/battery/pack-01/training/start")
+                .WithPayload(Encoding.UTF8.GetBytes(JsonUtility.ToJson(istek)))
+                .Build();
+            await mqttIstemcisi.PublishAsync(mesaj, iptal.Token);
+        }
+        catch (Exception hata)
+        {
+            if (!kapaniyor) Debug.LogWarning("Eğitim isteği tekrarlanacak. " + hata.Message);
+        }
+        finally
+        {
+            istekSuruyor = false;
         }
     }
 
     private void Update()
     {
+        if (kapaniyor || sahneYukleniyor || oturumKimligi == null) return;
+        if (!baglaniyor && (!abone || !mqttIstemcisi.IsConnected) &&
+            Time.unscaledTime >= sonrakiBaglanti)
+            BaglanVeAboneOl();
+
         while (gelenMesajlar.TryDequeue(out string json))
         {
             try
@@ -116,18 +195,36 @@ public class MqttTelemetriDinleyici : MonoBehaviour
                     continue;
                 }
 
+                // Eski oyunun geç gelen ölçümleri veya tamir onayı yeni oyuna taşınmasın.
+                if (!string.IsNullOrEmpty(veri.trainingId))
+                {
+                    if (veri.trainingId != oturumKimligi) continue;
+                    if (oturumHucresi < 0)
+                    {
+                        oturumHucresi = veri.faultCellId;
+                        Debug.Log("Eğitim başladı. Arızalı hücre " + oturumHucresi);
+                    }
+                    if (veri.faultCellId != oturumHucresi ||
+                        (SonVeri != null && SonVeri.replacementConfirmed && !veri.replacementConfirmed))
+                        continue;
+                }
+                else if (oturumHucresi >= 0) continue;
+
                 bataryaGorunumu.TelemetriyiUygula(veri);
                 durumPaneli.TelemetriyiGoster(veri);
                 SonVeri = veri;
                 sonMesajZamani = Time.unscaledTime;
 
-                Debug.Log("MQTT telemetrisi işlendi: " + veri.packId);
             }
             catch (Exception hata)
             {
                 Debug.LogError("Telemetri işleme hatası: " + hata.Message);
             }
         }
+        // Python Unity'den sonra açılırsa da aynı kimlikle tekrar iste.
+        if (abone && mqttIstemcisi.IsConnected && !istekSuruyor && !VeriGuncel &&
+            konu == "ev/battery/pack-01/telemetry" && Time.unscaledTime >= sonrakiIstek)
+            OturumuIste();
     }
 
     private static bool TamPaket(BataryaTelemetri veri)
@@ -183,6 +280,9 @@ public class MqttTelemetriDinleyici : MonoBehaviour
 
     private async void OnDestroy()
     {
+        kapaniyor = true;
+        iptal.Cancel();
+        iptal.Dispose();
         if (mqttIstemcisi == null)
             return;
 
@@ -196,11 +296,14 @@ public class MqttTelemetriDinleyici : MonoBehaviour
                 );
             }
 
-            mqttIstemcisi.Dispose();
         }
         catch (Exception hata)
         {
             Debug.LogWarning("MQTT bağlantısı kapatılırken: " + hata.Message);
+        }
+        finally
+        {
+            mqttIstemcisi.Dispose();
         }
     }
 }
