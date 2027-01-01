@@ -18,9 +18,15 @@ START_TOPIC = f"ev/battery/{PACK_ID}/training/start"
 
 CELL_COUNT = 12
 MESSAGE_INTERVAL = 1.0
+FAULT_LABELS = {
+    "gerilim": "Düşük gerilim",
+    "isinma": "Aşırı ısınma",
+    "birlesik": "Düşük gerilim ve aşırı ısınma",
+}
 
 
-def create_payload(sequence, training_id=None, cell_id_to_replace=None, confirmed=False):
+def create_payload(sequence, training_id=None, cell_id_to_replace=None, confirmed=False,
+                   fault_type="birlesik"):
     cells = []
 
     # Serbest gösterimde periyodik arıza, eğitimde tek bir sabit hedef kullanılır.
@@ -35,9 +41,16 @@ def create_payload(sequence, training_id=None, cell_id_to_replace=None, confirme
         temperature = random.uniform(23.0, 31.0)
         voltage = random.uniform(3.62, 3.78)
 
-        if cell_id == fault_index:
+        if cell_id == fault_index and not training_id:
+            # Serbest gösterimin önceki periyodik davranışını koru.
             temperature = random.uniform(58.0, 68.0)
             voltage = random.uniform(3.15, 3.35)
+        elif cell_id == fault_index:
+            # Eğitimde her örnek Unity'nin kritik eşiklerini (3,4 V / 60 °C) aşar.
+            if fault_type in ("gerilim", "birlesik"):
+                voltage = random.uniform(3.15, 3.35)
+            if fault_type in ("isinma", "birlesik"):
+                temperature = random.uniform(63.0, 68.0)
 
         cells.append({
             "id": cell_id,
@@ -59,12 +72,25 @@ def create_payload(sequence, training_id=None, cell_id_to_replace=None, confirme
 class Training:
     """Oturum yalnızca ana döngüde değişir. Aynı istek tekrar gelirse hedef korunur."""
 
-    def __init__(self, fixed_cell=None):
+    def __init__(self, fixed_cell=None, fixed_fault=None):
         self.fixed_cell = fixed_cell
+        self.fixed_fault = fixed_fault
+        self.fault_type = None
+        self.remaining_faults = []
         self.training_id = None
         self.cell = None
         self.confirmed = False
         self.recent_ids = deque(maxlen=64)
+
+    def next_fault(self):
+        if self.fixed_fault is not None:
+            return self.fixed_fault
+        # Her üç eğitimde üç senaryo. Yeni tur da önceki türle başlamaz.
+        if not self.remaining_faults:
+            self.remaining_faults = list(FAULT_LABELS)
+        chosen = random.choice([f for f in self.remaining_faults if f != self.fault_type])
+        self.remaining_faults.remove(chosen)
+        return chosen
 
     def process(self, topic, request):
         if not isinstance(request, dict) or request.get("packId") != PACK_ID:
@@ -85,7 +111,9 @@ class Training:
                 self.cell = random.choice([i for i in range(CELL_COUNT) if i != self.cell])
             else:
                 self.cell = self.fixed_cell
-            print(f"Yeni eğitim {session_id[:8]} başladı. Arızalı hücre {self.cell}.", flush=True)
+            self.fault_type = self.next_fault()
+            print(f"Yeni eğitim {session_id[:8]} başladı. Arızalı hücre {self.cell}. "
+                  f"Senaryo: {FAULT_LABELS[self.fault_type]}.", flush=True)
         elif (topic == REPAIR_TOPIC and session_id == self.training_id
               and not self.confirmed and type(request.get("cellId")) is int
               and request["cellId"] == self.cell):
@@ -97,7 +125,11 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="EVBatteryVR telemetri simülatörü")
     parser.add_argument("--egitim", nargs="?", const="rastgele", metavar="HUCRE",
                         help="Her Unity oturumunda yeni arıza seç. Sabit test için --egitim 7 kullan.")
+    parser.add_argument("--ariza", choices=tuple(FAULT_LABELS),
+                        help="Eğitim için arıza türünü sabitle. Örnek: --egitim --ariza isinma")
     args = parser.parse_args(argv)
+    if args.ariza is not None and args.egitim is None:
+        parser.error("--ariza seçeneği için --egitim gereklidir.")
     if args.egitim is not None and args.egitim != "rastgele":
         try:
             args.egitim = int(args.egitim)
@@ -109,10 +141,11 @@ def parse_args(argv=None):
 
 
 def main():
-    mode = parse_args().egitim
+    args = parse_args()
+    mode = args.egitim
     training = None
     if mode is not None:
-        training = Training(None if mode == "rastgele" else mode)
+        training = Training(None if mode == "rastgele" else mode, args.ariza)
     commands = SimpleQueue()
 
     def on_connect(mqtt_client, userdata, flags, reason_code, properties):
@@ -163,7 +196,7 @@ def main():
                 except Empty:
                     pass
                 payload = create_payload(sequence, training.training_id,
-                                         training.cell, training.confirmed)
+                                         training.cell, training.confirmed, training.fault_type)
             message = json.dumps(payload)
             client.publish(TOPIC, message, qos=0)
             if training is None:
