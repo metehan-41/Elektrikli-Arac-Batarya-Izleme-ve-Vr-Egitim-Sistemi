@@ -34,6 +34,7 @@ public class HidrolikTablaKontrolu : MonoBehaviour
     public bool Yukarida => !Harekette && ilerleme > 0.9999f;
     public System.Func<bool> KaldirmaIzni { get; set; }
     public System.Func<bool> IndirmeIzni { get; set; }
+    internal event System.Action HareketReddedildi;
 
     private void Awake()
     {
@@ -93,11 +94,13 @@ public class HidrolikTablaKontrolu : MonoBehaviour
     public void YukariBaslat()
     {
         if (KaldirmaIzni == null || KaldirmaIzni()) hedef = 1f;
+        else HareketReddedildi?.Invoke();
     }
 
     public void AsagiBaslat()
     {
         if (IndirmeIzni == null || IndirmeIzni()) hedef = 0f;
+        else HareketReddedildi?.Invoke();
     }
     public void HareketiDurdur() => hedef = ilerleme;
 }

@@ -19,6 +19,7 @@ internal sealed class HucreDegisimIstasyonu
     private int hedef = -1;
     private float tekrarBildir, uyariSonu;
     private string uyari;
+    internal event System.Action<string> HataliBirakildi;
     private bool erisim;
 
     private bool AyniOturum => oturum != null && mqtt.SonVeri != null &&
@@ -153,6 +154,7 @@ internal sealed class HucreDegisimIstasyonu
             parca != hucreler[hedef] ? $"Bu hücre sağlam. Hücre {hedef} arızalı." :
             "Arızalı parçayı kırmızı bölmeye bırak.";
         uyariSonu = Time.unscaledTime + 2f;
+        HataliBirakildi?.Invoke(uyari);
     }
 
     public string Yonerge()

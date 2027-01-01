@@ -98,10 +98,11 @@ public sealed class ServisGorseli : MonoBehaviour
         r.SetPropertyBlock(blok, 0);
     }
 
-    public void Goster(bool tablada, bool bitti, string mesaj, bool hazir, bool bakim)
+    public void Goster(bool tablada, bool bitti, string mesaj, bool hazir, bool bakim,
+        string adimBasligi = null, string adimDugmesi = null)
     {
-        string durum = bitti ? bittiBasligi : tablada ? tabladaBasligi : ilkBaslik;
-        string islem = bitti ? takildiMetni : tablada ? geriTakMetni : ilkDugme;
+        string durum = adimBasligi ?? (bitti ? bittiBasligi : tablada ? tabladaBasligi : ilkBaslik);
+        string islem = adimDugmesi ?? (bitti ? takildiMetni : tablada ? geriTakMetni : ilkDugme);
         if (baslik.text != durum) baslik.text = durum;
         if (aciklama.text != mesaj) aciklama.text = mesaj;
         if (butonMetni.text != islem) butonMetni.text = islem;

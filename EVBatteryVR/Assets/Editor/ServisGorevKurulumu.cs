@@ -16,20 +16,6 @@ internal static class ServisGorevKurulumu
     private static readonly Color Koyu = new Color32(11, 23, 36, 255);
     private static readonly Color Cizgi = new Color32(45, 72, 89, 255);
 
-    private static readonly string[] Adlar =
-    {
-        "Aracı servis konumuna kaldır",
-        "Tablayı hizala ve yükselt",
-        "Paketi tablaya aktar",
-        "Paketi çalışma alanına taşı",
-        "Kapağı standa bırak",
-        "Arızalı hücreyi bölmeye koy",
-        "Yedeği tak ve onayı bekle",
-        "Kapağı kapat",
-        "Paketi araca geri tak",
-        "Tablayı park et ve aracı indir"
-    };
-
     [MenuItem(Menu, true)]
     private static bool Uygun() => !EditorApplication.isPlayingOrWillChangePlaymode;
 
@@ -59,8 +45,7 @@ internal static class ServisGorevKurulumu
         var lift = servis.aktar.transform.parent as RectTransform;
         var yonerge = servis.yonerge as RectTransform;
         var bilgi = servis.baslik.transform.parent as RectTransform;
-        if (!lift || !yonerge || !bilgi || bilgi.parent != lift || !servis.baslik.font ||
-            Adlar.Length != ServisGorevPanosu.GorevSayisi)
+        if (!lift || !yonerge || !bilgi || bilgi.parent != lift || !servis.baslik.font)
         {
             Debug.LogError("Lift kumandasını, servis yönergesini ve yazı tipini kontrol et.", servis);
             return;
@@ -70,8 +55,7 @@ internal static class ServisGorevKurulumu
         {
             if (bulunan.Length == 1 && bulunan[0].akis == akis && bulunan[0].BaglantilarTam())
             {
-                Selection.activeGameObject = bulunan[0].gameObject;
-                Debug.Log("Görev panosu zaten kurulu. Bağlantılar tam, mevcut düzen korundu.", bulunan[0]);
+                Guncelle(bulunan[0], sahne);
             }
             else Debug.LogError("Görev panosu yinelenmiş veya bağlantıları eksik. Yeni kopya oluşturulmadı.", bulunan[0]);
             return;
@@ -110,10 +94,10 @@ internal static class ServisGorevKurulumu
             pano.dolgu.offsetMax = Vector2.zero;
             Boya(pano.dolgu, pano.vurgu);
 
-            pano.gorevler = new TMP_Text[Adlar.Length];
-            pano.numaralar = new TMP_Text[Adlar.Length];
-            pano.satirlar = new Image[Adlar.Length];
-            for (int i = 0; i < Adlar.Length; i++)
+            pano.gorevler = new TMP_Text[ServisGorevPanosu.GorevSayisi];
+            pano.numaralar = new TMP_Text[ServisGorevPanosu.GorevSayisi];
+            pano.satirlar = new Image[ServisGorevPanosu.GorevSayisi];
+            for (int i = 0; i < ServisGorevPanosu.GorevSayisi; i++)
             {
                 var satir = Alan(kok, $"Gorev_{i+1:00}", 0, 164 - 50*i, 460, 46);
                 pano.satirlar[i] = Boya(satir, pano.zemin);
@@ -121,7 +105,6 @@ internal static class ServisGorevKurulumu
                     font, 21, pano.normal, true, TextAlignmentOptions.Center);
                 pano.gorevler[i] = Metin(satir, "Baslik", 36, 0, 366, 40,
                     font, 23, pano.normal);
-                pano.gorevler[i].text = Adlar[i];
             }
 
             // Tabla hareket ettiğinde şerit de mevcut servis yönergesiyle birlikte hareket eder.
@@ -132,15 +115,39 @@ internal static class ServisGorevKurulumu
             pano.tablaOrani = Metin(serit, "Yuzde", 367, 0, 140, 56,
                 font, 35, pano.vurgu, true, TextAlignmentOptions.Right);
 
-            if (!pano.BaglantilarTam()) throw new InvalidOperationException("Görev bağlantıları eksik.");
-            pano.Goster(0);
+            if (!pano.Hazirla()) throw new InvalidOperationException("Görev bağlantıları eksik.");
             MetinleriKaydet(kok);
             MetinleriKaydet(serit);
             EditorUtility.SetDirty(pano);
             EditorSceneManager.MarkSceneDirty(sahne);
             Undo.CollapseUndoOperations(grup);
             Selection.activeGameObject = kok.gameObject;
-            Debug.Log("Görev takibi hazır. 10 görev bağlandı. Ctrl+S ile sahneyi kaydet.", pano);
+            Debug.Log($"Görev takibi hazır. {pano.Toplam} görev bağlandı. Ctrl+S ile sahneyi kaydet.", pano);
+        }
+        catch (Exception hata)
+        {
+            Undo.RevertAllDownToGroup(grup);
+            Debug.LogException(hata);
+        }
+    }
+
+    private static void Guncelle(ServisGorevPanosu pano, Scene sahne)
+    {
+        const string ad = "Servis görevlerini güncelle";
+        Undo.IncrementCurrentGroup();
+        int grup = Undo.GetCurrentGroup();
+        Undo.SetCurrentGroupName(ad);
+        try
+        {
+            Undo.RegisterFullObjectHierarchyUndo(pano.gameObject, ad);
+            Undo.RegisterCompleteObjectUndo(pano.tablaDurumu, ad);
+            Undo.RegisterCompleteObjectUndo(pano.tablaOrani, ad);
+            if (!pano.Hazirla()) throw new InvalidOperationException("Eski paneldeki son görev satırını kontrol et.");
+            EditorUtility.SetDirty(pano);
+            EditorSceneManager.MarkSceneDirty(sahne);
+            Undo.CollapseUndoOperations(grup);
+            Selection.activeGameObject = pano.gameObject;
+            Debug.Log($"Görev panosu güncellendi. {pano.Toplam} görev bağlandı. Ctrl+S ile kaydet.", pano);
         }
         catch (Exception hata)
         {

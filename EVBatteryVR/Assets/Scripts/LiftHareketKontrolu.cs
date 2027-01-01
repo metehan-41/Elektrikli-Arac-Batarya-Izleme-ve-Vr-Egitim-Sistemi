@@ -20,6 +20,7 @@ public class LiftHareketKontrolu : MonoBehaviour
     public float UstSinir => ustKonumY;
     public float? ServisYuksekligi { get; set; }
     public bool IndirmeKilitli { get; set; }
+    internal event System.Action IndirmeReddedildi;
     public bool Yukarida => Mathf.Abs(transform.localPosition.y -
         (ServisYuksekligi ?? ustKonumY)) < 0.0005f;
 
@@ -38,6 +39,8 @@ public class LiftHareketKontrolu : MonoBehaviour
 
         if (yon < 0 && IndirmeKilitli)
         {
+            if (uiHareketYonu < 0 || (klavye != null && klavye.kKey.wasPressedThisFrame))
+                IndirmeReddedildi?.Invoke();
             uiHareketYonu = 0;
             return;
         }

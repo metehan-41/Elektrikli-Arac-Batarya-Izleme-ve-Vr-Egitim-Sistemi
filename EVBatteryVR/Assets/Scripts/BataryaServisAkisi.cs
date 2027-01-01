@@ -2,6 +2,13 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR.Interaction.Toolkit.Interactables;
 
+// Sıra, hem ilerleme hesabı hem de iki görev panosu için ortaktır.
+internal enum ServisGorevi
+{
+    AraciKaldir, TablayiYukselt, AltSok, TablayaAktar, AlanaTasi, UstSok, KapagiParkEt,
+    ArizaliyiAyir, YedegiTak, KapagiKapat, UstTak, AracaTak, AltTak, AraciIndir, Bitti
+}
+
 /// Kurulum menüsü bu bileşeni Batarya_Paketi_Grup nesnesine ekler.
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Rigidbody), typeof(XRGrabInteractable))]
@@ -25,9 +32,26 @@ public sealed class BataryaServisAkisi : MonoBehaviour
     [SerializeField, Min(2.5f)] private float boyunaAciklik = 3.1f;
     [SerializeField, Min(2.5f)] private float parkMesafesi = 3.4f;
 
+    [Header("Şarjlı tornavida ve vidalar")]
+    [SerializeField] private bool vidaliServis = true;
+    [Tooltip("Turuncu kenarı araç üzerindeyken örten isteğe bağlı görsel çerçeve.")]
+    [SerializeField] private bool saseCercevesi = false;
+    [Tooltip("İlk yerleştirme noktası. Kayıtlı tornavida varsa kendi konumunda başlar.")]
+    [SerializeField] private Transform tornavidaBaslangici;
+    [Tooltip("Tools > EVBatteryVR > Tornavidayı Sahneye Yerleştir komutuyla bağlanır.")]
+    [SerializeField] private Transform sahneTornavidasi;
+    private VidaAtolyesi vidalar;
+    private bool Vidali => vidalar != null && vidalar.Etkin;
+    private bool AltKilit => Vidali && !Tablada && !vidalar.AltSabit;
+    private bool UstKilit => Vidali && Tablada && !vidalar.UstSabit;
+    private bool DestekHazir => Serbest && Hizada && lift.Yukarida && hidrolik.Yukarida &&
+        Mathf.Abs(aracYuvasi.position.y - tablaYuvasi.position.y) < .01f;
+    private bool Bakimda => Tablada && CalismaAlaninda && !tablaTutma.isSelected && !hidrolik.Harekette;
+    private bool GeriMontajHazir => !Vidali || vidalar.AltSabit;
     private enum Adim { Aracta, Tablada, GeriTakildi }
     private Adim adim;
     private HucreDegisimIstasyonu istasyon;
+    private ServisUyarisi uyari;
     private Rigidbody tablaGovde;
     private Quaternion tablaDonusu;
     private float zeminY;
@@ -54,12 +78,67 @@ public sealed class BataryaServisAkisi : MonoBehaviour
     }
     private bool Kapali => kapak.Kapali && !kapak.Tutuluyor && !kapak.Bekliyor;
     private bool Serbest => !tablaTutma.isSelected && Kapali;
-    private bool Aktarilabilir => adim != Adim.GeriTakildi && Serbest && Hizada &&
-        lift.Yukarida && hidrolik.Yukarida && !istasyon.EldeParcaVar &&
-        Mathf.Abs(aracYuvasi.position.y - tablaYuvasi.position.y) < .01f &&
-        (!Tablada || istasyon.Onayli);
+    private bool Aktarilabilir => adim != Adim.GeriTakildi && DestekHazir &&
+        !istasyon.EldeParcaVar &&
+        (Tablada ? istasyon.Onayli && !UstKilit : (!Vidali || vidalar.AltAcik));
 
     private BataryaTablaYerlesimi elleYerlesim;
+
+    // Önce doğrudan sahne bağlantısı, eski kurulumlarda ise tezgâhın altındaki nesne.
+    private Transform KayitliTornavida()
+    {
+        if (sahneTornavidasi) return sahneTornavidasi;
+        var tezgah = GameObject.Find("Servis_Tezgahi");
+        if (!tezgah || tezgah.scene != gameObject.scene) return null;
+        return tezgah.transform.Find("Sarjli_Tornavida");
+    }
+
+#if UNITY_EDITOR
+    [UnityEditor.MenuItem("Tools/EVBatteryVR/Tornavidayı Sahneye Yerleştir")]
+    private static void TornavidayiSahneyeYerlestir()
+    {
+        if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode ||
+            UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage() != null)
+        {
+            Debug.LogWarning("Önce Play ve Prefab modlarından çıkıp GarajEgitimi sahnesini aç.");
+            return;
+        }
+        var sahne = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+        var tezgah = GameObject.Find("Servis_Tezgahi");
+        var paket = GameObject.Find("Batarya_Paketi_Grup");
+        var akis = paket ? paket.GetComponent<BataryaServisAkisi>() : null;
+        if (!akis || !tezgah || paket.scene != sahne || tezgah.scene != sahne)
+        {
+            Debug.LogError("Aktif sahnede Servis_Tezgahi veya Batarya_Paketi_Grup üzerindeki BataryaServisAkisi bulunamadı. GarajEgitimi sahnesini aç.");
+            return;
+        }
+
+        const string islem = "Tornavidayı Sahneye Yerleştir";
+        var alet = akis.KayitliTornavida();
+        if (alet && (!VidaAtolyesi.ModelGecerli(alet) || alet.gameObject.scene != sahne))
+        {
+            Debug.LogError("Kayıtlı tornavidanın Mil/Uc ve Durum_Lambasi parçalarını kontrol et.", alet);
+            return;
+        }
+        if (!alet)
+        {
+            alet = VidaAtolyesi.TornavidaGorseli(new AtolyeModeli(), akis.tornavidaBaslangici, tezgah.transform);
+            alet.SetParent(tezgah.transform, true);
+            UnityEditor.Undo.RegisterCreatedObjectUndo(alet.gameObject, islem);
+        }
+        if (akis.sahneTornavidasi != alet)
+        {
+            UnityEditor.Undo.RecordObject(akis, islem);
+            akis.sahneTornavidasi = alet;
+            if (UnityEditor.PrefabUtility.IsPartOfPrefabInstance(akis))
+                UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(akis);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(sahne);
+        }
+        UnityEditor.Selection.activeGameObject = alet.gameObject;
+        var gorunum = UnityEditor.SceneView.lastActiveSceneView;
+        if (gorunum) gorunum.FrameSelected();
+    }
+#endif
 
     private void Awake()
     {
@@ -73,6 +152,16 @@ public sealed class BataryaServisAkisi : MonoBehaviour
 
     private void Start()
     {
+        if (vidaliServis)
+        {
+            sahneTornavidasi = KayitliTornavida();
+            if (sahneTornavidasi && (!VidaAtolyesi.ModelGecerli(sahneTornavidasi) ||
+                sahneTornavidasi.gameObject.scene != gameObject.scene))
+            {
+                KurulumHatasi("Sahne tornavidasının Mil/Uc ve Durum_Lambasi parçalarını kontrol et.");
+                return;
+            }
+        }
         if (!lift || !hidrolik || !hidrolik.Platform || !tablaTutma || !aracYuvasi ||
             !tablaYuvasi || !gorunum || !kapak || !mqtt || !panel || !kapak.Hologram || !gorunum.HucrelerHazir ||
             !gorunum.HucreMerkezi || !hidrolik.isActiveAndEnabled || !kapak.isActiveAndEnabled ||
@@ -103,7 +192,7 @@ public sealed class BataryaServisAkisi : MonoBehaviour
 
         lift.ServisYuksekligi = Mathf.Min(lift.UstSinir, servisY);
         hidrolik.KaldirmaIzni = Kaldirilabilir;
-        hidrolik.IndirmeIzni = () => Serbest;
+        hidrolik.IndirmeIzni = () => Serbest && !AltKilit && !UstKilit;
         tablaTutma.trackScale = false;
         tablaTutma.trackRotation = false;
         tablaTutma.throwOnDetach = false;
@@ -143,6 +232,16 @@ public sealed class BataryaServisAkisi : MonoBehaviour
         kapak.ErisimiAyarla(false);
         panel.Hazirla(tablaYuvasi);
         istasyon = new HucreDegisimIstasyonu(gorunum, mqtt, kapak, panel);
+        uyari = panel.aktar.gameObject.AddComponent<ServisUyarisi>();
+        uyari.AktarimaBasildi = AktarimiKontrolEt;
+        istasyon.HataliBirakildi += Uyar;
+        lift.IndirmeReddedildi += SirayiHatirlat;
+        hidrolik.HareketReddedildi += SirayiHatirlat;
+        if (vidaliServis || saseCercevesi)
+        {
+            vidalar = new VidaAtolyesi(transform, aracYuvasi, kapak.transform,
+                tornavidaBaslangici, vidaliServis, saseCercevesi, sahneTornavidasi);
+        }
         KilitleriGuncelle();
         TakiliParcalariHizala();
     }
@@ -164,7 +263,7 @@ public sealed class BataryaServisAkisi : MonoBehaviour
 
     private bool Kaldirilabilir()
     {
-        if (!Serbest || !lift.Yukarida || adim == Adim.GeriTakildi) return false;
+        if (!Serbest || !lift.Yukarida || adim == Adim.GeriTakildi || UstKilit) return false;
         if (Tablada && CalismaAlaninda) return true;
         return Hizada && (!Tablada || istasyon.Onayli);
     }
@@ -233,9 +332,34 @@ public sealed class BataryaServisAkisi : MonoBehaviour
         return degisti || govde.position != parca.position || govde.rotation != parca.rotation;
     }
 
+    private void Uyar(string mesaj)
+    {
+        if (isActiveAndEnabled && uyari)
+            uyari.Goster(SiradakiGorev(), mesaj, panel.aciklama.font);
+    }
+
+    // Yalnızca reddedilen bir komut için çağrılır. İzin sorguları sessiz kalır.
+    private void SirayiHatirlat()
+    {
+        if (!isActiveAndEnabled || !uyari) return;
+        var islem = SiradakiVida();
+        Uyar(islem == VidaAtolyesi.Islem.Yok ? Yonerge() :
+            $"{ServisGorevPanosu.Ad(SiradakiGorev())}.  {vidalar.Sayac(islem)}");
+    }
+
+    private void AktarimiKontrolEt()
+    {
+        if (!panel.aktar.interactable && !Aktarilabilir) SirayiHatirlat();
+    }
+
     public void Aktar()
     {
-        if (!isActiveAndEnabled || istasyon == null || panel == null || !Aktarilabilir) return;
+        if (!isActiveAndEnabled || istasyon == null || panel == null) return;
+        if (!Aktarilabilir)
+        {
+            SirayiHatirlat();
+            return;
+        }
         if (adim == Adim.Aracta)
         {
             adim = Adim.Tablada;
@@ -255,13 +379,30 @@ public sealed class BataryaServisAkisi : MonoBehaviour
 
     private void KilitleriGuncelle()
     {
-        lift.IndirmeKilitli = Tablada || !CalismaAlaninda || tablaTutma.isSelected || !hidrolik.Asagida;
-        bool tasinabilir = lift.Yukarida && hidrolik.Asagida && Kapali;
+        lift.IndirmeKilitli = AltKilit || Tablada || !CalismaAlaninda || tablaTutma.isSelected || !hidrolik.Asagida;
+        bool tasinabilir = lift.Yukarida && hidrolik.Asagida && Kapali && !AltKilit && !UstKilit;
         if (!tablaTutma.isSelected && tablaTutma.enabled != tasinabilir)
             tablaTutma.enabled = tasinabilir;
-        bool bakim = Tablada && CalismaAlaninda && !tablaTutma.isSelected && !hidrolik.Harekette;
-        istasyon.Guncelle(bakim);
-        kapak.ErisimiAyarla(bakim && !kapak.Bekliyor && istasyon.KapakKapanabilir);
+        istasyon.Guncelle(Bakimda);
+        bool kapakSerbest = !Vidali || (vidalar.UstAcik &&
+            (!kapak.Kapali || (!istasyon.Onayli && !istasyon.OnayBekleniyor)));
+        kapak.ErisimiAyarla(Bakimda && kapakSerbest && !kapak.Bekliyor && istasyon.KapakKapanabilir);
+    }
+
+    private VidaAtolyesi.Islem SiradakiVida()
+    {
+        if (!Vidali || !Kapali || istasyon.EldeParcaVar) return VidaAtolyesi.Islem.Yok;
+        if (adim == Adim.Aracta && DestekHazir && !vidalar.AltAcik)
+            return VidaAtolyesi.Islem.AltSok;
+        if (adim == Adim.GeriTakildi && DestekHazir && !vidalar.AltSabit)
+            return VidaAtolyesi.Islem.AltTak;
+        if (Bakimda)
+        {
+            if (istasyon.Onayli && !vidalar.UstSabit) return VidaAtolyesi.Islem.UstTak;
+            if (!istasyon.Onayli && !istasyon.OnayBekleniyor && !vidalar.UstAcik)
+                return VidaAtolyesi.Islem.UstSok;
+        }
+        return VidaAtolyesi.Islem.Yok;
     }
 
     private void LateUpdate()
@@ -280,6 +421,15 @@ public sealed class BataryaServisAkisi : MonoBehaviour
         panel.PlatformuIzle();
 
         KilitleriGuncelle();
+        if (Vidali)
+        {
+            var hedef = SiradakiVida();
+            bool bitti = vidalar.Guncelle(hedef, Tablada && Kapali);
+            if (bitti) KilitleriGuncelle();
+            if (bitti || vidalar.Isliyor) uyari.Kapat();
+            else if (vidalar.YeniTetik)
+                Uyar(hedef == VidaAtolyesi.Islem.Yok ? Yonerge() : vidalar.Yonerge(hedef));
+        }
         if (Keyboard.current != null && Keyboard.current.f6Key.wasPressedThisFrame)
             Aktar();
         // Önce tabla veya liftin bu karedeki hareketi, ardından kapak ve takılı hücreler.
@@ -289,41 +439,67 @@ public sealed class BataryaServisAkisi : MonoBehaviour
         merkez.y = tablaYuvasi.position.y + .02f;
         panel.Hizalama(merkez, tutuluyor && adim != Adim.GeriTakildi && Mesafe < 1.65f,
             Mesafe <= merkezlemeMesafesi);
-        // Tekrarlar sayacı artırmaz. Tamamlanan görevler oturum boyunca korunur.
-        TamamlananGorevSayisi = Mathf.Max(TamamlananGorevSayisi, DogrulananGorevSayisi());
-        panel.Goster(Tablada, adim == Adim.GeriTakildi, Yonerge(),
-            Aktarilabilir, Tablada && CalismaAlaninda && !tutuluyor);
+        // Aynı görev ikinci kez tamamlanınca puan veya aşama ekleme.
+        var siradaki = SiradakiGorev();
+        uyari.Guncelle(siradaki);
+        int tamam = Vidali ? (int)siradaki : System.Array.IndexOf(VidasizSira, siradaki);
+        TamamlananGorevSayisi = Mathf.Max(TamamlananGorevSayisi, tamam);
+        var islem = SiradakiVida();
+        bool vidaAdimi = islem != VidaAtolyesi.Islem.Yok;
+        string mesaj = vidaAdimi ? vidalar.Yonerge(islem) : Yonerge();
+        VidaSayaci = vidaAdimi ? vidalar.Sayac(islem) : null;
+        panel.Goster(Tablada, adim == Adim.GeriTakildi && GeriMontajHazir, mesaj,
+            Aktarilabilir, Tablada && CalismaAlaninda && !tutuluyor,
+            vidaAdimi ? vidalar.Baslik(islem) : null, VidaSayaci);
     }
 
-    // Eğitimde yalnızca gerçekleşmiş işlemleri say. Tutma ve bekleme tek başına yeterli değil.
     public int TamamlananGorevSayisi { get; private set; }
+    internal string VidaSayaci { get; private set; }
+    private static readonly ServisGorevi[] TamSira =
+        (ServisGorevi[])System.Enum.GetValues(typeof(ServisGorevi));
+    private static readonly ServisGorevi[] VidasizSira =
+        System.Array.FindAll(TamSira, g => !VidaGorevi(g));
+    internal ServisGorevi[] GorevSirasi => vidaliServis ? TamSira : VidasizSira;
 
-    private int DogrulananGorevSayisi()
+    internal static bool VidaGorevi(ServisGorevi g) =>
+        g == ServisGorevi.AltSok || g == ServisGorevi.UstSok ||
+        g == ServisGorevi.UstTak || g == ServisGorevi.AltTak;
+
+    // Fizik ve MQTT koşullarını değiştirmeden ilk bitmemiş görevi bul.
+    private ServisGorevi SiradakiGorev()
     {
         if (adim == Adim.GeriTakildi)
         {
+            if (!GeriMontajHazir) return ServisGorevi.AltTak;
             bool parkta = hidrolik.Asagida && !tablaTutma.isSelected && CalismaAlaninda;
             bool aracIndi = lift.transform.localPosition.y <= lift.AltSinir + .001f;
-            return parkta && aracIndi ? 10 : 9;
+            return parkta && aracIndi ? ServisGorevi.Bitti : ServisGorevi.AraciIndir;
         }
 
         if (adim == Adim.Aracta)
         {
-            if (!lift.Yukarida) return 0;
-            return Hizada && !tablaTutma.isSelected && hidrolik.Yukarida ? 2 : 1;
+            if (!lift.Yukarida) return ServisGorevi.AraciKaldir;
+            if (!DestekHazir) return ServisGorevi.TablayiYukselt;
+            return Vidali && !vidalar.AltAcik ? ServisGorevi.AltSok : ServisGorevi.TablayaAktar;
         }
 
-        // Onayli, bu oturumun değişim bildirimini ve güncel normal ölçümü birlikte denetler.
-        if (istasyon.Onayli) return Kapali ? 8 : 7;
-        if (istasyon.ArizaliHucreAyrildi) return 6;
-        if (!CalismaAlaninda || tablaTutma.isSelected || hidrolik.Harekette) return 3;
-
+        if (istasyon.Onayli)
+        {
+            if (!Kapali) return ServisGorevi.KapagiKapat;
+            return UstKilit ? ServisGorevi.UstTak : ServisGorevi.AracaTak;
+        }
+        if (istasyon.ArizaliHucreAyrildi) return ServisGorevi.YedegiTak;
+        if (!Bakimda) return ServisGorevi.AlanaTasi;
+        if (Vidali && !vidalar.UstAcik) return ServisGorevi.UstSok;
         bool kapakStantta = !kapak.Kapali && !kapak.Tutuluyor && !kapak.Bekliyor &&
             kapak.transform.parent == panel.kapakStandi;
-        return kapakStantta ? 5 : 4;
+        return kapakStantta ? ServisGorevi.ArizaliyiAyir : ServisGorevi.KapagiParkEt;
     }
+
     private string Yonerge()
     {
+        if (adim == Adim.GeriTakildi && !GeriMontajHazir)
+            return "Alt vidalar için tabla hizasını kontrol et.";
         if (adim == Adim.GeriTakildi)
         {
             if (!hidrolik.Asagida) return "Boş tablayı tamamen indir.";
@@ -331,41 +507,59 @@ public sealed class BataryaServisAkisi : MonoBehaviour
             if (lift.transform.localPosition.y > lift.AltSinir + .001f) return "Aracı indir.";
             return "Hücre değişimi ve geri montaj tamamlandı.";
         }
-        if (!lift.Yukarida) return "Aracı liftin servis konumuna kaldır.";
+        if (!lift.Yukarida) return "ARACI KALDIR ile lifti üst sınıra getir.";
+        if (Tablada && istasyon.OnayBekleniyor) return istasyon.Yonerge();
         if (Tablada && !istasyon.Onayli)
         {
             if (!CalismaAlaninda || tablaTutma.isSelected)
                 return !hidrolik.Asagida ? "Paketi taşıyan tablayı indir." :
                     "Tablayı araçtan uzaklaştır ve bırak.";
             if (hidrolik.Harekette) return "Tablanın durmasını bekle.";
-            if (!Kapali || istasyon.OnayBekleniyor) return istasyon.Yonerge();
+            if (!Kapali) return istasyon.Yonerge();
             if (!mqtt.VeriGuncel) return "Güncel MQTT ölçümü bekleniyor.";
             if (string.IsNullOrEmpty(mqtt.SonVeri.trainingId)) return "Eğitim modunu başlat.";
             if (mqtt.SonVeri.replacementConfirmed) return "Yeni bir eğitim oturumu başlat.";
             return "Kapağı tut, kaldır ve yuvadan uzakta bırak.";
         }
         if (!Kapali) return istasyon.Yonerge();
+        if (istasyon.EldeParcaVar) return "Önce elindeki hücreyi yuvasına bırak.";
         if (tablaTutma.isSelected)
             return Mesafe <= merkezlemeMesafesi ? "Hizalandı. Tablayı bırak." :
                 "Tablayı araç altındaki hedefe yaklaştır.";
+        if (hidrolik.Harekette) return "Tablanın durmasını bekle.";
         if (!Hizada)
             return !hidrolik.Asagida ? "Taşımak için tablayı indir." :
                 "Tablayı araç altına götür. Yeşilken bırak.";
-        if (!hidrolik.Yukarida) return "Tablayı üst sınıra kaldır.";
-        if (!Aktarilabilir) return "Araç ve tabla yüksekliklerini kontrol et.";
+        if (!hidrolik.Yukarida) return "TABLA KALDIR ile tablayı sonuna kadar yükselt.";
+        if (!DestekHazir) return "Araç ve tabla yuvaları aynı yükseklikte olmalı.";
+        if (!Aktarilabilir) return "Aktarım için servis adımını kontrol et.";
         return Tablada ? "Yuva hazır. ARACA TAK düğmesine bas." :
             "Tabla hazır. TABLAYA AL düğmesine bas.";
     }
 
+    private void OnDisable()
+    {
+        if (uyari) uyari.Kapat();
+    }
+
     private void OnDestroy()
     {
+        if (uyari)
+        {
+            uyari.AktarimaBasildi = null;
+            Destroy(uyari);
+        }
+        if (istasyon != null) istasyon.HataliBirakildi -= Uyar;
+        vidalar?.Temizle();
         if (lift != null)
         {
+            lift.IndirmeReddedildi -= SirayiHatirlat;
             lift.ServisYuksekligi = null;
             lift.IndirmeKilitli = false;
         }
         if (hidrolik != null)
         {
+            hidrolik.HareketReddedildi -= SirayiHatirlat;
             hidrolik.KaldirmaIzni = null;
             hidrolik.IndirmeIzni = null;
         }
