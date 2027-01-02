@@ -188,10 +188,9 @@ public class MqttTelemetriDinleyici : MonoBehaviour
                 BataryaTelemetri veri =
                     JsonUtility.FromJson<BataryaTelemetri>(json);
 
-                if (veri == null || veri.cells == null ||
-                    (!string.IsNullOrEmpty(veri.trainingId) && !TamPaket(veri)))
+                if (veri == null || !TamPaket(veri, out int tahmin))
                 {
-                    Debug.LogWarning("MQTT mesajı batarya verisine çevrilemedi.");
+                    Debug.LogWarning("12 hücrelik Random Forest verisi bekleniyor. Python yayıncısını kontrol et.");
                     continue;
                 }
 
@@ -199,14 +198,20 @@ public class MqttTelemetriDinleyici : MonoBehaviour
                 if (!string.IsNullOrEmpty(veri.trainingId))
                 {
                     if (veri.trainingId != oturumKimligi) continue;
-                    if (oturumHucresi < 0)
+                    if (!veri.replacementConfirmed)
                     {
-                        oturumHucresi = veri.faultCellId;
-                        Debug.Log("Eğitim başladı. Arızalı hücre " + oturumHucresi);
+                        // Sonradan farklı bir hedefe geçme. Önceki ölçüm onayı geri alınamaz.
+                        if (SonVeri != null && SonVeri.replacementConfirmed) continue;
+                        if (oturumHucresi < 0)
+                        {
+                            oturumHucresi = tahmin;
+                            Debug.Log("Random Forest arızalı hücreyi belirledi. Hücre " + oturumHucresi);
+                        }
+                        if (tahmin != oturumHucresi) continue;
                     }
-                    if (veri.faultCellId != oturumHucresi ||
-                        (SonVeri != null && SonVeri.replacementConfirmed && !veri.replacementConfirmed))
-                        continue;
+                    else if (oturumHucresi < 0) continue;
+                    // Onarımda 12 tahmin de normaldir. Yuvanın kimliğini oturumdan koru.
+                    veri.HedefHucre = oturumHucresi;
                 }
                 else if (oturumHucresi >= 0) continue;
 
@@ -227,29 +232,39 @@ public class MqttTelemetriDinleyici : MonoBehaviour
             OturumuIste();
     }
 
-    private static bool TamPaket(BataryaTelemetri veri)
+    private static bool TamPaket(BataryaTelemetri veri, out int tahmin)
     {
-        if (veri.packId != "pack-01" || veri.cells.Length != 12 ||
-            veri.faultCellId < 0 || veri.faultCellId >= 12)
-            return false;
+        tahmin = -1;
+        if (veri.packId != "pack-01" || veri.diagnosticModel != "batarya-rf-v1" ||
+            veri.cells == null || veri.cells.Length != 12) return false;
 
         int maske = 0;
+        int arizali = 0;
         foreach (var hucre in veri.cells)
         {
             if (hucre == null || hucre.id < 0 || hucre.id >= 12 ||
                 float.IsNaN(hucre.temperatureC) || float.IsNaN(hucre.voltageV) ||
                 float.IsInfinity(hucre.temperatureC) || float.IsInfinity(hucre.voltageV))
                 return false;
+            if (!hucre.TahminGecerli) return false;
+            if (hucre.ArizaVar)
+            {
+                tahmin = hucre.id;
+                arizali++;
+            }
             maske |= 1 << hucre.id;
         }
-        return maske == 0xfff;
+        if (maske != 0xfff) return false;
+        if (string.IsNullOrEmpty(veri.trainingId)) return !veri.replacementConfirmed;
+        // Bu eğitimin senaryosunda servis öncesi tek arıza, sonrasında sıfır beklenir.
+        return arizali == (veri.replacementConfirmed ? 0 : 1);
     }
 
     // Yalnızca eğitim simülatörüne bildir. Ölçümleri ve teşhisi yeni telemetri günceller.
     public async void DegisimiBildir(string oturum, int hucre)
     {
         if (bildirimSuruyor || !VeriGuncel || string.IsNullOrEmpty(oturum) ||
-            SonVeri.trainingId != oturum || SonVeri.faultCellId != hucre ||
+            SonVeri.trainingId != oturum || SonVeri.HedefHucre != hucre ||
             SonVeri.replacementConfirmed || mqttIstemcisi == null || !mqttIstemcisi.IsConnected)
             return;
 

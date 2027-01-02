@@ -15,7 +15,7 @@ public class BataryaPaketiGorunumu : MonoBehaviour
     [Tooltip("Dizinin sırası telemetrideki hücre kimliğidir. Hücreleri sahnede taşıyabilirsin.")]
     [SerializeField] private HucreYuvasi[] sahneHucreleri = new HucreYuvasi[HucreSayisi];
 
-    [Header("Telemetri Eşikleri")]
+    [Header("Yalnızca çevrimdışı örnek sahnesinin renkleri")]
     [SerializeField] private float uyariSicakligi = 45f;
     [SerializeField] private float kritikSicaklik = 60f;
     [SerializeField] private float dusukGerilim = 3.5f;
@@ -200,7 +200,8 @@ public class BataryaPaketiGorunumu : MonoBehaviour
         }
     }
 
-    public bool KritikMi(HucreTelemetri hucre) =>
+    // MQTT ölçümlerinin tamamı modelden geçer. Eski yerel örnek nesnesi tahmin taşımaz.
+    public bool KritikMi(HucreTelemetri hucre) => hucre.TahminGecerli ? hucre.ArizaVar :
         hucre.temperatureC >= kritikSicaklik || hucre.voltageV <= kritikGerilim;
 
     private Color RengiBelirle(HucreTelemetri hucre)
@@ -210,6 +211,7 @@ public class BataryaPaketiGorunumu : MonoBehaviour
             return kritikRenk;
         }
 
+        if (hucre.TahminGecerli) return normalRenk;
         if (hucre.temperatureC >= uyariSicakligi ||
             hucre.voltageV < dusukGerilim)
         {

@@ -23,7 +23,7 @@ internal sealed class HucreDegisimIstasyonu
     private bool erisim;
 
     private bool AyniOturum => oturum != null && mqtt.SonVeri != null &&
-        mqtt.SonVeri.trainingId == oturum && mqtt.SonVeri.faultCellId == hedef;
+        mqtt.SonVeri.trainingId == oturum && mqtt.SonVeri.HedefHucre == hedef;
     public bool ArizaliHucreAyrildi => adim != Adim.Sok;
     public bool Onayli => adim == Adim.Tamam && AyniOturum &&
         mqtt.SonVeri.replacementConfirmed && mqtt.OlcumNormal;
@@ -66,10 +66,10 @@ internal sealed class HucreDegisimIstasyonu
     private bool GecerliAriza(BataryaTelemetri veri)
     {
         if (veri == null || veri.cells == null || !mqtt.VeriGuncel || string.IsNullOrEmpty(veri.trainingId) ||
-            veri.replacementConfirmed || veri.faultCellId < 0 || veri.faultCellId >= hucreler.Length)
+            veri.replacementConfirmed || veri.HedefHucre < 0 || veri.HedefHucre >= hucreler.Length)
             return false;
         foreach (var h in veri.cells)
-            if (h != null && h.id == veri.faultCellId) return gorunum.KritikMi(h);
+            if (h != null && h.id == veri.HedefHucre) return gorunum.KritikMi(h);
         return false;
     }
 
@@ -80,7 +80,7 @@ internal sealed class HucreDegisimIstasyonu
         if (oturum == null && acik && GecerliAriza(veri))
         {
             oturum = veri.trainingId;
-            hedef = veri.faultCellId;
+            hedef = veri.HedefHucre;
         }
 
         if (adim == Adim.OlcumBekle && AyniOturum && mqtt.VeriGuncel)

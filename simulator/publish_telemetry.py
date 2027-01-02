@@ -8,6 +8,11 @@ from queue import Empty, SimpleQueue
 
 import paho.mqtt.client as mqtt
 
+if __package__:
+    from .ariza_modeli import SURUM, ormani_oku, tahmin
+else:
+    from ariza_modeli import SURUM, ormani_oku, tahmin
+
 
 BROKER_HOST = "127.0.0.1"
 BROKER_PORT = 1883
@@ -46,7 +51,7 @@ def create_payload(sequence, training_id=None, cell_id_to_replace=None, confirme
             temperature = random.uniform(58.0, 68.0)
             voltage = random.uniform(3.15, 3.35)
         elif cell_id == fault_index:
-            # Eğitimde her örnek Unity'nin kritik eşiklerini (3,4 V / 60 °C) aşar.
+            # Senaryo yalnızca ölçüm üretimini belirler.
             if fault_type in ("gerilim", "birlesik"):
                 voltage = random.uniform(3.15, 3.35)
             if fault_type in ("isinma", "birlesik"):
@@ -58,14 +63,18 @@ def create_payload(sequence, training_id=None, cell_id_to_replace=None, confirme
             "temperatureC": round(temperature, 1)
         })
 
+    # Tahmine kimlik, eğitim senaryosu, arıza etiketi veya onarım durumu verilmez.
+    for cell in cells:
+        cell["prediction"] = tahmin(cell["voltageV"], cell["temperatureC"])
+
     payload = {
+        "diagnosticModel": SURUM,
         "packId": PACK_ID,
         "timestampUtc": datetime.now(timezone.utc).isoformat(),
         "cells": cells
     }
     if training_id:
-        payload.update(trainingId=training_id, faultCellId=cell_id_to_replace,
-                       replacementConfirmed=confirmed)
+        payload.update(trainingId=training_id, replacementConfirmed=confirmed)
     return payload
 
 
@@ -112,8 +121,7 @@ class Training:
             else:
                 self.cell = self.fixed_cell
             self.fault_type = self.next_fault()
-            print(f"Yeni eğitim {session_id[:8]} başladı. Arızalı hücre {self.cell}. "
-                  f"Senaryo: {FAULT_LABELS[self.fault_type]}.", flush=True)
+            print(f"Yeni eğitim {session_id[:8]} başladı.", flush=True)
         elif (topic == REPAIR_TOPIC and session_id == self.training_id
               and not self.confirmed and type(request.get("cellId")) is int
               and request["cellId"] == self.cell):
@@ -142,6 +150,12 @@ def parse_args(argv=None):
 
 def main():
     args = parse_args()
+    try:
+        agaclar = ormani_oku()
+    except (OSError, ValueError, KeyError, TypeError) as hata:
+        raise SystemExit(f"batarya_rf.json yüklenemedi. Model dosyasını kontrol et. {hata}")
+    print(f"Random Forest hazır. {len(agaclar)} ağaç, 4 sınıf.", flush=True)
+    son_teshis = None
     mode = args.egitim
     training = None
     if mode is not None:
@@ -197,6 +211,12 @@ def main():
                     pass
                 payload = create_payload(sequence, training.training_id,
                                          training.cell, training.confirmed, training.fault_type)
+                teshis = tuple((h["id"], h["prediction"]) for h in payload["cells"]
+                               if h["prediction"] != "normal")
+                if (training.training_id, teshis) != son_teshis:
+                    son_teshis = (training.training_id, teshis)
+                    metin = ", ".join(f"Hücre {i:02} - {FAULT_LABELS[tip]}" for i, tip in teshis)
+                    print("Random Forest:", metin or "NORMAL", flush=True)
             message = json.dumps(payload)
             client.publish(TOPIC, message, qos=0)
             if training is None:

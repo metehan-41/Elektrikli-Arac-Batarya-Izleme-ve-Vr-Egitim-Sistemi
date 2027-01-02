@@ -11,7 +11,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine.SceneManagement;
 #endif
 
-/// Mevcut panel teşhisi hesaplar. Bu bileşen aynı ölçümleri duvarda gösterir.
+/// Duvar ve hücre kartları MQTT ile gelen aynı model sonucunu gösterir.
 [DisallowMultipleComponent]
 public sealed class BataryaDuvarEkrani : MonoBehaviour, ITextPreprocessor
 {
@@ -182,13 +182,12 @@ public sealed class BataryaDuvarEkrani : MonoBehaviour, ITextPreprocessor
         Color renk = durum == "KRİTİK" ? kritik : durum == "NORMAL" ? vurgu : uyari;
         string baslik = adet == 1 ? $"Hücre {secili.id:00}" :
             adet > 1 ? $"{adet} kritik hücre" : $"{sayi} hücre";
-        string olcum = adet == 1 ? $"{secili.voltageV:F2} V   /   {secili.temperatureC:F1} °C" :
-            $"En sıcak   {enSicak:F1} °C";
+        string olcum = adet == 1 ? secili.TeshisAdi : $"En sıcak   {enSicak:F1} °C";
         string Satir(string etiket, string deger) =>
             $"<color=#C7DAE6>{etiket}</color><pos=60%><b>{deger}</b>";
         return $"<b><size=245%><color=#{ColorUtility.ToHtmlStringRGB(renk)}>{durum}</color></size>\n" +
                $"<size=185%>{baslik}</size>\n<size=150%>{olcum}</size></b>\n\n" +
-               "<size=127%>" + Satir("Paket", ad) + "\n" + Satir("Ort. sıcaklık", ort) + "\n" +
+               "<size=127%>" + Satir("Model", "Random Forest") + "\n" + Satir("Ort. sıcaklık", ort) + "\n" +
                Satir("En düşük", alt) + "\n" + Satir("En yüksek", ust) + "\n" +
                Satir("Gerilim farkı", fark) + "</size>";
     }
@@ -222,7 +221,7 @@ public sealed class BataryaDuvarEkrani : MonoBehaviour, ITextPreprocessor
             else if (ad == "Akıllı teşhis")
             {
                 Color renk = icerik == "KRİTİK" ? kritik : icerik == "NORMAL" ? vurgu : uyari;
-                sb.Append("\n<b>Teşhis<pos=62%><color=#").Append(ColorUtility.ToHtmlStringRGB(renk))
+                sb.Append("\n<b>Random Forest<pos=62%><color=#").Append(ColorUtility.ToHtmlStringRGB(renk))
                     .Append('>').Append(icerik).Append("</color></b>\n");
             }
             else if (i <= 7)
